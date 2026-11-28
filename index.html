@@ -478,7 +478,39 @@ STATE.remote=null; STATE.remoteLoading=false;
 const API = 'https://script.google.com/macros/s/AKfycbwDzov99_QbiII1hhPiMkyFueZkjUNYU0azm8HJxf_Yec-A5Rr7QtUxt27ZW79TmFp-/exec'; // <-- TEMPEL URL Web App Apps Script di sini (diakhiri /exec). Kosongkan = mode demo (data lokal).
 function apiSend(action,data){ if(!API) return; try{ fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action:action},data))}); }catch(e){} }
 async function apiGet(params){ const u=API+'?'+new URLSearchParams(params).toString(); const r=await fetch(u); return await r.json(); }
-async function loadPetugas(){ STATE.remoteLoading=true; try{ STATE.remote=await apiGet({action:'petugas'}); }catch(e){ STATE.remote={error:true}; } STATE.remoteLoading=false; render(); }
+async function apiPost(action,data){ const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action:action},data||{}))}); return await r.json(); }
+/* === Sesi petugas: token dari server, disimpan di sessionStorage (hilang saat tab ditutup) === */
+const TOK_KEY='cantika_sesi';
+function getToken(){ try{ const t=JSON.parse(sessionStorage.getItem(TOK_KEY)||'null'); if(t && t.token && t.exp>Date.now()) return t.token; sessionStorage.removeItem(TOK_KEY); }catch(e){} return null; }
+function setToken(tok,ttl){ try{ sessionStorage.setItem(TOK_KEY,JSON.stringify({token:tok,exp:Date.now()+(ttl||7200)*1000})); }catch(e){} }
+function clearToken(){ try{ sessionStorage.removeItem(TOK_KEY); }catch(e){} }
+function sesiHabis(msg){ clearToken(); STATE.petugas=false; STATE.remote=null; go('petugas-login'); toast(msg||'Sesi berakhir, silakan masuk lagi'); }
+async function loginPetugas(){
+  const u=(document.getElementById('p-nip').value||'').trim();
+  const p=document.getElementById('p-pw').value||'';
+  const err=document.getElementById('p-err'), btn=document.getElementById('p-btn');
+  const show=m=>{ err.textContent=m; err.hidden=!m; };
+  if(!u||!p){ show('Isi NIP/username dan kata sandi.'); return; }
+  if(!API){ show('Server belum tersambung.'); return; }
+  btn.disabled=true; btn.textContent='Memeriksa…'; show('');
+  try{
+    const res=await apiPost('login',{user:u,pw:p});
+    if(res && res.ok && res.token){
+      setToken(res.token,res.ttl); STATE.petugas=true; STATE.remote=null; go('petugas-dashboard'); return;
+    }
+    show(res && res.msg ? res.msg : 'NIP/username atau kata sandi salah.');
+  }catch(e){ show('Tidak bisa menghubungi server. Coba lagi.'); }
+  btn.disabled=false; btn.textContent='Masuk';
+}
+async function logoutPetugas(){ const t=getToken(); clearToken(); STATE.petugas=false; STATE.remote=null; go('home'); if(t&&API){ try{ await apiPost('logout',{token:t}); }catch(e){} } }
+async function loadPetugas(){
+  const t=getToken(); if(!t){ sesiHabis(); return; }
+  STATE.remoteLoading=true;
+  try{ const res=await apiPost('petugas',{token:t}); if(res && res.error==='auth'){ STATE.remoteLoading=false; sesiHabis(); return; } STATE.remote=res; }
+  catch(e){ STATE.remote={error:true}; }
+  STATE.remoteLoading=false; render();
+}
+clearToken(); // setiap halaman dibuka ulang, petugas wajib login lagi
 function triLabel(t){ return t==='h'?'Hijau':t==='k'?'Kuning':'Merah'; }
 function laporTL(status){ const steps=[['diterima','Laporan diterima'],['verifikasi','Diverifikasi petugas'],['pe','PE/IKL dilaksanakan'],['selesai','Hasil & rekomendasi']]; let idx=steps.findIndex(s=>s[0]===status); if(idx<0) idx=0; return steps.map((s,i)=>[s[1], i<idx?'Selesai':(i===idx?'Sedang berjalan':'Menunggu'), i<idx?'done':(i===idx?'active':'')]); }
 let SK = null; // skrining aktif
@@ -790,14 +822,18 @@ home:()=>`
   <img class="login-logo" src="${IMG.logoFull}" alt="Cantika">
   <h2>Masuk Petugas</h2>
   <p class="sub">Dasbor sanitarian · Puskesmas Imogiri I</p>
-  <div class="field"><label>NIP / Username</label><input id="p-nip" placeholder="NIP" value="sanitarian"></div>
-  <div class="field"><label>Kata sandi</label><input id="p-pw" type="password" placeholder="••••••" value="demo"></div>
-  <button class="btn-primary teal" onclick="STATE.petugas=true;STATE.remote=null;go('petugas-dashboard')" style="margin-top:4px">Masuk</button>
+  <form onsubmit="event.preventDefault();loginPetugas()" autocomplete="on" style="display:contents">
+  <div class="field"><label for="p-nip">NIP / Username</label><input id="p-nip" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="NIP"></div>
+  <div class="field"><label for="p-pw">Kata sandi</label><input id="p-pw" name="password" type="password" autocomplete="current-password" placeholder="Kata sandi"></div>
+  <p id="p-err" class="hint" role="alert" hidden style="color:#b3261e;font-size:12.5px;margin:0 2px 6px"></p>
+  <button id="p-btn" type="submit" class="btn-primary teal" style="margin-top:4px">Masuk</button>
+  </form>
   <button class="btn-ghost" onclick="go('home')">Kembali</button>
-  <p class="hint" style="text-align:center;margin-top:14px">Mode simulasi — tekan Masuk langsung.</p>
+  <p class="hint" style="text-align:center;margin-top:14px">Khusus petugas kesehatan lingkungan Puskesmas Imogiri I.</p>
 </div>`,
 
 'petugas-dashboard':()=>{
+  if(!STATE.petugas || (API && !getToken())){ STATE.petugas=false; setTimeout(()=>go('petugas-login'),0); return ''; }
   if(API && STATE.remote===null && !STATE.remoteLoading){ loadPetugas(); }
   const mine = STORE.skrining.map(s=>({nm:s.nama,tipe:(s.tipe==='bumil'?'Ibu hamil':'Calon pengantin')+(s.uk?' · '+s.uk+' mgg':''),desa:s.desa,pre:s.result.pre,post:s.result.post,tri:s.result.tri,note:s.result.riskList.length?s.result.riskList.join('; ')+'.':'Tidak ada faktor risiko rumah.',baru:true}));
   const useRemote = API && STATE.remote && !STATE.remote.error;
@@ -807,8 +843,9 @@ home:()=>`
   const cnt={m:0,k:0,h:0}; all.forEach(p=>cnt[p.tri]++);
   const konsul = useRemote ? (STATE.remote.konsultasi||[]) : [...STORE.konsultasi,...SEED_KONSUL];
   const tabs=`<div class="ptabs"><button aria-pressed="${STATE.pview!=='konsul'}" onclick="STATE.pview='triase';render()">Antrean Triase</button><button aria-pressed="${STATE.pview==='konsul'}" onclick="STATE.pview='konsul';render()">Jadwal Konsultasi</button></div>`;
-  const header=`<div class="petugas-top"><div class="r"><div><h2>Dasbor Sanitarian</h2><p>Puskesmas Imogiri I${useRemote?'':' · data simulasi'}</p></div><button class="logout" onclick="STATE.petugas=false;STATE.remote=null;go('home')">Keluar</button></div></div>`;
+  const header=`<div class="petugas-top"><div class="r"><div><h2>Dasbor Sanitarian</h2><p>Puskesmas Imogiri I${useRemote?'':' · data simulasi'}</p></div><button class="logout" onclick="logoutPetugas()">Keluar</button></div></div>`;
   if(API && STATE.remote===null){ return header+'<div class="pad"><p class="hint" style="margin-top:22px;text-align:center">Memuat data dari server…</p></div>'; }
+  if(API && STATE.remote && STATE.remote.error){ return header+'<div class="pad"><p class="hint" style="margin-top:22px;text-align:center">Gagal memuat data dari server.</p><button class="btn-ghost" onclick="STATE.remote=null;render()">Coba lagi</button></div>'; }
   if(STATE.pview==='konsul'){
     const dcard=(k)=>`<div class="pcard"><div class="ph"><div><div class="nm">${esc(k.nama)}${k.baru?'<span class="newflag">BARU</span>':''}</div><div class="mt">${esc(k.kategori)} · ${esc(k.desa)} · ${esc(k.mode)}</div></div><div class="sc">Antrean<b>#${k.antrean}</b></div></div><div class="note">${esc(k.masalah||'-')}</div></div>`;
     const grp=(hari)=>{const l=konsul.filter(x=>x.hari===hari);return `<div style="margin-top:12px"><div style="display:flex;justify-content:space-between;align-items:center;margin:4px 2px 8px"><h3 style="margin:0;font-size:15px">${hari} <span style="font-weight:400;color:var(--ink-faint);font-size:12px">· ${hariDate(hari)}</span></h3><span style="font-size:12px;color:var(--ink-soft);font-weight:700">${l.length} orang</span></div>${l.length?l.map(dcard).join(''):'<p class="hint">Belum ada pendaftar.</p>'}</div>`;};
