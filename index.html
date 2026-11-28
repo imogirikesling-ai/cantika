@@ -404,20 +404,256 @@ const RISIKO = [
   {k:'nyamuk', t:'Ada genangan air / sampah terbuka', s:'Sarang nyamuk & lalat'}
 ];
 
-const QUIZ = [
-  {q:'Berapa jarak aman minimal antara sumur gali dan septic tank?',
-   o:['± 3 meter','± 5 meter','± 10 meter','Tidak ada batas'], a:2},
-  {q:'Apa kaitan sanitasi buruk dengan stunting pada anak?',
-   o:['Tidak ada kaitannya','Air & jamban kotor memicu diare berulang sehingga gizi tak terserap','Hanya soal keturunan','Hanya soal isi piring'], a:1},
-  {q:'Air minum yang aman untuk keluarga sebaiknya…',
-   o:['Langsung dari sumur','Dimasak sampai mendidih & disimpan tertutup','Didiamkan semalam','Dicampur garam'], a:1},
-  {q:'Ciri jamban yang sehat adalah…',
-   o:['Dekat sumur agar praktis','Terbuka agar cepat kering','Model leher angsa & tidak mencemari air','Langsung ke sungai'], a:2},
-  {q:'Langkah utama cegah DBD di rumah (3M Plus) kecuali…',
-   o:['Menguras bak mandi','Menutup tempat air','Membiarkan genangan','Mendaur ulang barang bekas'], a:2},
-  {q:'Lantai rumah yang sehat sebaiknya…',
-   o:['Tanah agar sejuk','Kedap air & mudah dibersihkan','Berlubang untuk resapan','Tidak penting'], a:1}
+const QUIZ_VER = 'v2-2026-11';
+/* Butir paralel: indeks yang sama di PRE dan POST mengukur konstruk (perilaku sanitasi) yang sama
+   dengan tingkat kesulitan setara. Urutan naik: 1–3 mudah, 4–7 sedang, 8–10 sulit.
+   Rujukan: SNI 2398:2017 (jarak sumur–resapan tangki septik >= 10 m), Permenkes 3/2014 (5 pilar STBM),
+   Kemenkes (CTPS waktu kritis), pedoman PAMM-RT (air jernih belum tentu aman, wadah tertutup). */
+const QUIZ_PRE = [
+ {
+  "lv": "mudah",
+  "k": "CTPS waktu kritis",
+  "q": "Pak Budi baru selesai buang air besar dan akan makan. Apa yang sebaiknya ia lakukan lebih dulu?",
+  "o": [
+   "Langsung makan, karena tangannya tidak terlihat kotor",
+   "Membilas tangan dengan air di baskom",
+   "Mengelap tangan dengan serbet",
+   "Cuci tangan pakai sabun dengan air mengalir"
+  ],
+  "a": 3
+ },
+ {
+  "lv": "mudah",
+  "k": "Air jernih belum tentu aman",
+  "q": "Air sumur di rumah terlihat jernih dan tidak berbau. Bolehkah langsung diminum tanpa diolah atau dimasak?",
+  "o": [
+   "Boleh, air yang jernih dan tidak berbau berarti sudah bersih",
+   "Tidak, kuman tidak terlihat mata, jadi tetap perlu diolah",
+   "Boleh, asalkan sumurnya dalam dan jauh dari sungai",
+   "Boleh, asalkan sumur milik sendiri dan selalu ditutup"
+  ],
+  "a": 1
+ },
+ {
+  "lv": "mudah",
+  "k": "BAB di jamban sehat",
+  "q": "Tempat buang air besar yang benar untuk seluruh anggota keluarga adalah…",
+  "o": [
+   "Jamban sehat leher angsa dengan tangki septik",
+   "Sungai, karena kotoran langsung hanyut terbawa arus",
+   "Kebun, karena kotoran bisa menjadi pupuk tanaman",
+   "Kolam ikan, karena kotoran menjadi pakan ikan"
+  ],
+  "a": 0
+ },
+ {
+  "lv": "sedang",
+  "k": "Jarak sumur - tangki septik >= 10 m",
+  "q": "Sumur di rumah Bu Ani berjarak sekitar 8 meter dari tangki septik. Menurut standar, kondisi ini…",
+  "o": [
+   "Sudah aman, karena jaraknya lebih dari 5 meter",
+   "Sudah aman, asalkan dinding tangki septik ditembok",
+   "Belum memenuhi syarat, minimal 10 meter",
+   "Belum memenuhi syarat, jarak minimal 25 meter"
+  ],
+  "a": 2
+ },
+ {
+  "lv": "sedang",
+  "k": "Menyimpan & mengambil air minum",
+  "q": "Air minum yang sudah dimasak sebaiknya disimpan dan diambil dengan cara…",
+  "o": [
+   "Di ember terbuka, diambil dengan gelas yang dicelupkan",
+   "Di panci terbuka supaya cepat dingin dan tidak basi",
+   "Di jeriken bekas minyak yang sudah dibilas air",
+   "Di wadah tertutup, diambil lewat keran/gayung bersih"
+  ],
+  "a": 3
+ },
+ {
+  "lv": "sedang",
+  "k": "Limbah cair rumah tangga (SPAL)",
+  "q": "Air bekas mencuci piring dan mandi sebaiknya dialirkan ke…",
+  "o": [
+   "Halaman rumah, nanti meresap sendiri ke tanah",
+   "SPAL tertutup atau sumur resapan",
+   "Selokan terbuka di depan rumah walaupun menggenang",
+   "Kebun di dekat sumur supaya tanaman tersiram"
+  ],
+  "a": 1
+ },
+ {
+  "lv": "sedang",
+  "k": "Pengelolaan sampah rumah tangga",
+  "q": "Cara mengelola sampah rumah tangga yang benar adalah…",
+  "o": [
+   "Dipilah, ditaruh di tempat tertutup, lalu diolah/diangkut",
+   "Dibakar setiap sore di pekarangan agar cepat habis",
+   "Dibuang ke sungai agar rumah cepat bersih dan rapi",
+   "Ditimbun di lubang dekat sumur supaya tidak terlihat"
+  ],
+  "a": 0
+ },
+ {
+  "lv": "sulit",
+  "k": "Tinja bayi & popok",
+  "q": "Tinja bayi di popok sekali pakai sebaiknya diperlakukan bagaimana?",
+  "o": [
+   "Popok dibuang ke sungai, karena akan terurai oleh air",
+   "Popok dibuang ke tempat sampah tanpa membuang tinjanya, karena tinja bayi tidak berbahaya",
+   "Tinja dibuang ke jamban, popok dibungkus lalu dibuang ke tempat sampah tertutup",
+   "Popok dibakar bersama tinjanya di pekarangan"
+  ],
+  "a": 2
+ },
+ {
+  "lv": "sulit",
+  "k": "Perawatan tangki septik (penyedotan berkala)",
+  "q": "Agar tangki septik tidak meluap dan mencemari tanah serta air sumur, keluarga sebaiknya…",
+  "o": [
+   "Membuat lubang di dasar tangki agar air cepat meresap ke tanah",
+   "Menyedot tangki secara berkala, sekitar 2–5 tahun sekali",
+   "Membiarkannya, karena tangki septik tertutup tidak perlu dirawat",
+   "Menyiram cairan pembersih keras ke kloset setiap hari"
+  ],
+  "a": 1
+ },
+ {
+  "lv": "sulit",
+  "k": "Mekanisme sanitasi - stunting",
+  "q": "Anak yang makannya cukup tetapi sering diare bisa tetap tumbuh pendek (stunting). Penjelasan yang paling tepat adalah…",
+  "o": [
+   "Stunting terutama karena keturunan, tidak berkaitan dengan diare",
+   "Diare membuat anak kehilangan kalsium sehingga tulang berhenti tumbuh",
+   "Diare hanya berbahaya bagi orang dewasa, bukan anak-anak",
+   "Infeksi berulang mengganggu usus sehingga gizi tidak terserap"
+  ],
+  "a": 3
+ }
 ];
+const QUIZ_POST = [
+ {
+  "lv": "mudah",
+  "k": "CTPS waktu kritis",
+  "q": "Bu Rina baru selesai menceboki anaknya dan akan menyiapkan makan siang. Apa yang sebaiknya ia lakukan lebih dulu?",
+  "o": [
+   "Cuci tangan pakai sabun dengan air mengalir",
+   "Mencelupkan tangan ke ember air",
+   "Mengelap tangan dengan tisu lalu memasak",
+   "Langsung memasak, karena tangannya tidak bau"
+  ],
+  "a": 0
+ },
+ {
+  "lv": "mudah",
+  "k": "Air jernih belum tentu aman",
+  "q": "Tetangga berkata, \"Air sumurku bening, jadi aman diminum mentah.\" Pendapat yang benar adalah…",
+  "o": [
+   "Benar, air yang bening berarti sudah bebas dari kuman",
+   "Benar, asalkan sumurnya selalu ditutup rapat",
+   "Kurang tepat, air bening tetap bisa mengandung kuman",
+   "Benar, asalkan rasanya tawar dan tidak berbau"
+  ],
+  "a": 2
+ },
+ {
+  "lv": "mudah",
+  "k": "BAB di jamban sehat",
+  "q": "Saat air di rumah sedang macet, Pak Joko memilih buang air besar di sungai dekat rumah. Seharusnya…",
+  "o": [
+   "Tidak apa-apa, karena hanya sesekali saat air macet",
+   "Boleh, asalkan arus sungainya deras sehingga cepat hanyut",
+   "Boleh, asalkan lokasinya jauh dari rumah warga",
+   "Tetap memakai jamban, disiram dengan air tampungan"
+  ],
+  "a": 3
+ },
+ {
+  "lv": "sedang",
+  "k": "Jarak sumur - tangki septik >= 10 m",
+  "q": "Calon rumah yang akan Anda tempati memiliki sumur berjarak sekitar 6 meter dari tangki septik. Penilaian yang tepat adalah…",
+  "o": [
+   "Belum memenuhi syarat, minimal 10 meter",
+   "Sudah aman, karena jaraknya lebih dari 3 meter",
+   "Sudah aman, asalkan bibir sumur diberi tutup",
+   "Belum memenuhi syarat, jarak minimal 15 meter"
+  ],
+  "a": 0
+ },
+ {
+  "lv": "sedang",
+  "k": "Menyimpan & mengambil air minum",
+  "q": "Keluarga Bu Sari menyimpan air matang di tempayan. Kebiasaan mana yang paling aman?",
+  "o": [
+   "Tempayan dibiarkan terbuka agar air tetap segar dan dingin",
+   "Ditutup, air diambil dengan gayung bergagang khusus",
+   "Anak-anak mengambil air dengan mencelupkan gelasnya",
+   "Air matang dicampur air mentah supaya cepat dingin"
+  ],
+  "a": 1
+ },
+ {
+  "lv": "sedang",
+  "k": "Limbah cair rumah tangga (SPAL)",
+  "q": "Di belakang rumah sering ada genangan air bekas cucian yang berbau. Tindakan yang paling tepat adalah…",
+  "o": [
+   "Ditaburi tanah atau abu setiap kali mulai menggenang",
+   "Dibiarkan saja, nanti kering sendiri saat kemarau",
+   "Dialirkan ke arah sumur supaya cepat meresap ke tanah",
+   "Dialirkan ke saluran tertutup/sumur resapan"
+  ],
+  "a": 3
+ },
+ {
+  "lv": "sedang",
+  "k": "Pengelolaan sampah rumah tangga",
+  "q": "Bu Wati punya banyak sisa sayur dan plastik bekas. Langkah yang paling tepat adalah…",
+  "o": [
+   "Semua dicampur jadi satu lalu dibakar di pekarangan",
+   "Plastik dibakar, sisa sayur dibuang ke sungai terdekat",
+   "Sayur dikompos, plastik dikumpulkan untuk didaur ulang",
+   "Semua dibuang ke selokan agar terbawa air hujan"
+  ],
+  "a": 2
+ },
+ {
+  "lv": "sulit",
+  "k": "Tinja bayi & popok",
+  "q": "Seorang ibu berpendapat tinja bayi tidak berbahaya karena bayinya hanya minum ASI. Tanggapan yang paling tepat adalah…",
+  "o": [
+   "Benar, jadi tinjanya boleh dibuang ke kebun",
+   "Kurang tepat, tinja bayi tetap berkuman, buang ke jamban",
+   "Kurang tepat, tetapi cukup dikubur dangkal di dekat rumah",
+   "Benar, asalkan bayinya sehat dan tidak sedang diare"
+  ],
+  "a": 1
+ },
+ {
+  "lv": "sulit",
+  "k": "Perawatan tangki septik (penyedotan berkala)",
+  "q": "Tangki septik di rumah Pak Hadi tidak pernah disedot selama 10 tahun karena \"belum pernah mampet\". Penilaian yang paling tepat adalah…",
+  "o": [
+   "Kurang tepat, perlu disedot berkala sekitar 2–5 tahun sekali",
+   "Sudah benar, tangki septik cukup disedot kalau sudah mampet",
+   "Sudah benar, asalkan dasar tangki dibuat berlubang",
+   "Kurang tepat, tangki septik harus disedot setiap bulan sekali"
+  ],
+  "a": 0
+ },
+ {
+  "lv": "sulit",
+  "k": "Mekanisme sanitasi - stunting",
+  "q": "Dua balita makan dengan menu yang sama. Balita A tinggal di rumah dengan air minum tidak diolah dan jamban tidak sehat, balita B di rumah dengan sanitasi baik. Mengapa balita A lebih berisiko stunting?",
+  "o": [
+   "Air tidak diolah mengandung kapur yang menghambat pertumbuhan tulang",
+   "Sanitasi hanya berpengaruh pada kebersihan dan kerapian rumah",
+   "Lebih sering infeksi (diare, cacingan) sehingga gizi tak terserap",
+   "Balita A lebih banyak bermain di luar rumah sehingga kelelahan"
+  ],
+  "a": 2
+ }
+];
+function QZ(which){ return which==='pre'?QUIZ_PRE:QUIZ_POST; }
 
 const ARTIKEL = [
   {id:'stunting', cat:'Stunting', ic:'plate', t:'Stunting Tidak Hanya Soal Isi Piring',
@@ -604,18 +840,28 @@ home:()=>`
 <div class="pad">
   <p class="surat-intro">"Untuk Ayah & Bunda, dari calon buah hati kita…"</p>
   <div class="surat-card">
-    <h4>${I.home} Tentang rumah & jamban</h4>
-    <p>Ayah, Bunda, nanti aku ingin tumbuh di rumah yang bersih. Kotoran yang dibuang sembarangan bisa mencemari air yang kelak kuminum.</p>
-    <div class="em">Punya jamban sehat model leher angsa, supaya kuman tidak menyebar ke sumur dan tanah tempatku bermain.</div>
+    <h4>${I.home} Tentang jamban & kotoran</h4>
+    <p>Ayah, Bunda, buang air besar selalu di jamban sehat leher angsa yang tersambung ke tangki septik, jangan di sungai atau kebun, walau air sedang macet. Siram saja dengan air tampungan.</p>
+    <p>Tangki septik dan resapannya harus berjarak paling sedikit <b>10 meter</b> dari sumur. Kalau kurang, kotoran bisa merembes ke air yang kelak kuminum. Tangki septik juga perlu <b>disedot berkala, sekitar 2–5 tahun sekali</b>, jangan menunggu mampet, dan dasarnya jangan dilubangi.</p>
+    <div class="em">Tinjaku nanti juga berbahaya, walau aku hanya minum ASI. Buang tinjanya ke jamban, lalu popoknya dibungkus dan dibuang ke tempat sampah tertutup.</div>
   </div>
   <div class="surat-card blue">
     <h4>${I.droplet} Tentang air minum keluarga</h4>
-    <p>Air yang keruh atau dekat septic tank bisa membuatku diare terus-menerus. Kalau aku sering diare, gizi dari makanan tidak terserap, dan aku bisa tumbuh pendek (stunting).</p>
-    <div class="em">Tolong masak air sampai benar-benar mendidih, simpan di wadah tertutup rapat.</div>
+    <p>Air yang bening belum tentu aman, karena kuman tidak terlihat mata. Masak air sampai benar-benar mendidih sebelum diminum.</p>
+    <div class="em">Simpan air matang di wadah tertutup, ambil lewat keran atau gayung bergagang yang bersih. Jangan mencelupkan gelas atau tangan, dan jangan mencampur air matang dengan air mentah.</div>
+  </div>
+  <div class="surat-card">
+    <h4>${I.shield} Tentang tangan yang bersih</h4>
+    <p>Cuci tangan pakai sabun dengan air mengalir, bukan sekadar dibilas atau dilap, terutama sebelum makan, sesudah buang air besar, sebelum menyiapkan makanan, setelah menceboki aku, dan sebelum menyusuiku.</p>
+  </div>
+  <div class="surat-card blue">
+    <h4>${I.droplet} Tentang air bekas & sampah</h4>
+    <p>Air bekas cucian dan mandi dialirkan ke saluran tertutup atau sumur resapan yang jauh dari sumur, supaya tidak menggenang dan menjadi sarang nyamuk.</p>
+    <p style="margin-bottom:0">Sampah dipilah: sisa sayur dijadikan kompos, plastik dikumpulkan untuk didaur ulang atau diangkut petugas. Jangan dibakar dan jangan dibuang ke sungai atau selokan.</p>
   </div>
   <div class="surat-card rose">
-    <h4>${I.shield} Tentang penyakit dari lingkungan</h4>
-    <p>Jaga rumah dari genangan dan sampah terbuka, ya — di situ nyamuk DBD dan lalat berkembang. Udara rumah yang berasap juga membuat napasku sesak.</p>
+    <h4>${I.plate} Kenapa ini penting untukku</h4>
+    <p>Kalau aku sering diare atau cacingan karena air, jamban, dan tangan yang kotor, ususku terganggu dan gizi dari makanan tidak terserap. Aku bisa tumbuh pendek (stunting) walaupun makanku cukup.</p>
     <p style="margin-bottom:0">Sederhana, tapi artinya besar untukku nanti. Terima kasih, Ayah, Bunda. 🌱</p>
   </div>
 </div>
@@ -904,11 +1150,11 @@ function quizScreen(which){
   const title = which==='pre'?'Pre-test':'Post-test';
   const back = which==='pre'?'sk-identitas':'sk-surat';
   const ans = SK[which]||{};
-  return backrow(title+' · Rumah Sehat & Stunting', back)+`
+  return backrow(title+' · Perilaku Sanitasi & Stunting', back)+`
   <div class="pad">
     <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 14px">${which==='pre'?'Jawab sejujurnya dulu, nanti dibandingkan setelah membaca edukasi.':'Jawab lagi — lihat perubahan pengetahuan Anda.'}</p>
-    ${QUIZ.map((q,qi)=>`
-      <div class="q"><div class="qn">PERTANYAAN ${qi+1}/${QUIZ.length}</div><div class="qt">${q.q}</div>
+    ${QZ(which).map((q,qi)=>`
+      <div class="q"><div class="qn">PERTANYAAN ${qi+1}/${QZ(which).length}</div><div class="qt">${q.q}</div>
       ${q.o.map((o,oi)=>`<label class="opt" data-sel="${ans[qi]===oi?1:0}"><input type="radio" name="${which}-${qi}" value="${oi}" ${ans[qi]===oi?'checked':''} onclick="pick('${which}',${qi},${oi})"><span class="ot">${o}</span></label>`).join('')}
       </div>`).join('')}
   </div>
@@ -933,10 +1179,10 @@ function saveIdentitas(){
   if(!SK.nama){ toast('Isi nama dulu ya'); return; }
   go('sk-pretest');
 }
-function scoreQuiz(which){ let c=0; QUIZ.forEach((q,i)=>{ if((SK[which]||{})[i]===q.a) c++; }); return Math.round(c/QUIZ.length*100); }
+function scoreQuiz(which){ const Q=QZ(which); let c=0; Q.forEach((q,i)=>{ if((SK[which]||{})[i]===q.a) c++; }); return Math.round(c/Q.length*100); }
 function finishQuiz(which){
   const ans=SK[which]||{};
-  if(Object.keys(ans).length<QUIZ.length){ toast('Masih ada pertanyaan kosong'); return; }
+  if(Object.keys(ans).length<QZ(which).length){ toast('Masih ada pertanyaan kosong'); return; }
   if(which==='pre'){ go('sk-surat'); return; }
   computeResult(); go('sk-hasil');
 }
