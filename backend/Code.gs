@@ -4,15 +4,16 @@
     (Execute as: Me, Who has access: Anyone) — URL /exec tetap sama.
 
     KEAMANAN PETUGAS
-    - Akun petugas diatur dari Spreadsheet: menu "Cantika" > "Atur akun petugas".
-      Sandi disimpan sebagai hash SHA-256 + salt di Script Properties, tidak pernah
-      tersimpan sebagai teks biasa dan tidak ada di kode ini.
+    - Akun petugas diatur di tab "Petugas" pada spreadsheet CANTIKA DATABASE:
+      isi kolom Username dan SandiBaru. Saat login berikutnya, SandiBaru otomatis
+      diubah menjadi hash SHA-256 + salt lalu dikosongkan (tidak tersimpan sebagai teks).
+      Kolom Aktif = TIDAK untuk menonaktifkan akun. Ganti sandi: isi lagi SandiBaru.
     - Login menghasilkan token sesi acak yang berlaku 2 jam (CacheService).
     - Data petugas (triase, konsultasi) hanya dikirim bila token sah.
     - 5x salah sandi berturut-turut = login dikunci 15 menit.
 */
 
-const SHEET_ID = ''; // kosongkan jika script ini menempel pada spreadsheet-nya (Extensions > Apps Script)
+const SHEET_ID = '1nGiFerfKfGLRLl8rZNkzB9_M6w6yh2jJ6AujtAz6aKY'; // CANTIKA DATABASE
 
 const SESI_DETIK   = 2 * 60 * 60; // masa berlaku token login
 const MAKS_GAGAL   = 5;
@@ -24,7 +25,8 @@ function ss(){ return SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : Spreadsheet
 const TABS = {
   Skrining:   ['Waktu','Kode','Nama','Tipe','UsiaKehamilan','Umur','HP','Kalurahan','Padukuhan','SkorPre','SkorPost','Triase','JmlRisiko','CatatanRisiko','Status'],
   Lapor:      ['Waktu','Kode','Jenis','Kalurahan','Padukuhan','Deskripsi','HP','Status'],
-  Konsultasi: ['Waktu','Kode','Nama','Kategori','Umur','HP','Kalurahan','Padukuhan','Masalah','Mode','Hari','Antrean','Status']
+  Konsultasi: ['Waktu','Kode','Nama','Kategori','Umur','HP','Kalurahan','Padukuhan','Masalah','Mode','Hari','Antrean','Status'],
+  Petugas:    ['Username','SandiBaru','Aktif','Hash','Salt','TerakhirLogin']
 };
 
 // Jalankan ini SEKALI (menu Run > setup) untuk menyiapkan tab & judul kolom.
@@ -41,55 +43,45 @@ function setup(){
   if (def && def.getLastRow() === 0) s.deleteSheet(def);
 }
 
-/* ================= Menu Spreadsheet: atur akun petugas ================= */
+/* ================= Akun petugas (tab "Petugas") ================= */
 
-function onOpen(){
-  SpreadsheetApp.getUi().createMenu('Cantika')
-    .addItem('Atur akun petugas', 'bukaFormAkun')
-    .addItem('Keluarkan semua sesi petugas', 'cabutSemuaSesi')
-    .addToUi();
+const KOL = { user:0, baru:1, aktif:2, hash:3, salt:4, terakhir:5 };
+
+function sheetPetugas(){
+  const s = ss();
+  let sh = s.getSheetByName('Petugas');
+  if (!sh){
+    sh = s.insertSheet('Petugas');
+    sh.getRange(1,1,1,TABS.Petugas.length).setValues([TABS.Petugas]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    sh.getRange('A1').setNote('Isi Username dan SandiBaru (min. 8 karakter). Saat login berikutnya sandi otomatis diacak (hash) dan kolom SandiBaru dikosongkan.');
+  }
+  return sh;
 }
 
-function bukaFormAkun(){
-  const userLama = PropertiesService.getScriptProperties().getProperty('PETUGAS_USER') || '';
-  const html = HtmlService.createHtmlOutput(
-    '<div style="font-family:Arial,sans-serif;font-size:13px">' +
-    '<p style="margin:0 0 10px">Username/NIP dan kata sandi ini dipakai untuk <b>Masuk Petugas</b> di Cantika. Sandi disimpan dalam bentuk hash, tidak bisa dibaca ulang.</p>' +
-    '<label>NIP / Username<br><input id="u" style="width:100%;padding:6px;margin:4px 0 10px" autocomplete="off" value="' + escHtml(userLama) + '"></label>' +
-    '<label>Kata sandi baru (min. 8 karakter)<br><input id="p1" type="password" style="width:100%;padding:6px;margin:4px 0 10px" autocomplete="new-password"></label>' +
-    '<label>Ulangi kata sandi<br><input id="p2" type="password" style="width:100%;padding:6px;margin:4px 0 10px" autocomplete="new-password"></label>' +
-    '<div id="m" style="color:#b3261e;min-height:18px;margin-bottom:6px"></div>' +
-    '<button id="b" style="padding:8px 16px;background:#17695b;color:#fff;border:0;border-radius:6px;cursor:pointer">Simpan</button>' +
-    '<script>' +
-    'document.getElementById("b").onclick=function(){' +
-    ' var u=document.getElementById("u").value.trim(),p1=document.getElementById("p1").value,p2=document.getElementById("p2").value,m=document.getElementById("m");' +
-    ' if(!u){m.textContent="Username wajib diisi.";return;}' +
-    ' if(p1.length<8){m.textContent="Kata sandi minimal 8 karakter.";return;}' +
-    ' if(p1!==p2){m.textContent="Kedua kata sandi tidak sama.";return;}' +
-    ' this.disabled=true;m.style.color="#555";m.textContent="Menyimpan…";' +
-    ' google.script.run.withSuccessHandler(function(){m.style.color="#17695b";m.textContent="Tersimpan. Semua sesi lama sudah dikeluarkan.";setTimeout(function(){google.script.host.close();},1500);})' +
-    '  .withFailureHandler(function(e){m.style.color="#b3261e";m.textContent=String(e.message||e);document.getElementById("b").disabled=false;})' +
-    '  .simpanAkunPetugas(u,p1);' +
-    '};' +
-    '</script></div>'
-  ).setWidth(360).setHeight(330);
-  SpreadsheetApp.getUi().showModalDialog(html, 'Akun Petugas Cantika');
-}
-
-function simpanAkunPetugas(user, pw){
-  user = String(user||'').trim();
-  pw = String(pw||'');
-  if (!user) throw new Error('Username wajib diisi.');
-  if (pw.length < 8) throw new Error('Kata sandi minimal 8 karakter.');
-  const salt = Utilities.getUuid();
-  const props = PropertiesService.getScriptProperties();
-  props.setProperties({
-    PETUGAS_USER: user,
-    PETUGAS_SALT: salt,
-    PETUGAS_HASH: hashSandi(pw, salt)
+// Ubah semua SandiBaru menjadi hash lalu kosongkan kolomnya.
+function prosesSandiBaru(){
+  const sh = sheetPetugas();
+  const n = sh.getLastRow();
+  if (n < 2) return false;
+  const v = sh.getRange(2,1,n-1,TABS.Petugas.length).getValues();
+  let ubah = false;
+  v.forEach(function(r){
+    const baru = String(r[KOL.baru]||'');
+    if (baru){
+      const salt = Utilities.getUuid();
+      r[KOL.salt] = salt;
+      r[KOL.hash] = hashSandi(baru, salt);
+      r[KOL.baru] = '';
+      if (!r[KOL.aktif]) r[KOL.aktif] = 'YA';
+      ubah = true;
+    }
   });
-  cabutSemuaSesi();
-  return true;
+  if (ubah){
+    sh.getRange(2,1,v.length,TABS.Petugas.length).setValues(v);
+    cabutSemuaSesi();
+  }
+  return ubah;
 }
 
 // Mengganti "versi sesi" membuat semua token lama tidak berlaku.
@@ -116,28 +108,41 @@ function samaPersis(a, b){ // perbandingan waktu-konstan
 }
 
 function login(d){
-  const props = PropertiesService.getScriptProperties();
-  const USER = props.getProperty('PETUGAS_USER');
-  const HASH = props.getProperty('PETUGAS_HASH');
-  const SALT = props.getProperty('PETUGAS_SALT');
-  if (!USER || !HASH || !SALT) return { ok:false, msg:'Akun petugas belum diatur. Buka Spreadsheet > menu Cantika > Atur akun petugas.' };
-
   const cache = CacheService.getScriptCache();
   const kGagal = 'gagal_login';
   const gagal = Number(cache.get(kGagal) || 0);
   if (gagal >= MAKS_GAGAL) return { ok:false, msg:'Terlalu banyak percobaan. Coba lagi 15 menit lagi.' };
 
-  const user = String(d.user||'').trim();
-  const pw = String(d.pw||'');
-  const cocok = samaPersis(user.toLowerCase(), USER.toLowerCase()) & samaPersis(hashSandi(pw, SALT), HASH);
-  if (!cocok){
-    cache.put(kGagal, String(gagal + 1), KUNCI_DETIK);
-    return { ok:false, msg:'NIP/username atau kata sandi salah.' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try{
+    prosesSandiBaru();
+    const sh = sheetPetugas();
+    const n = sh.getLastRow();
+    const v = n < 2 ? [] : sh.getRange(2,1,n-1,TABS.Petugas.length).getValues();
+    const akun = v.filter(function(r){ return r[KOL.user] && r[KOL.hash] && r[KOL.salt]; });
+    if (!akun.length) return { ok:false, msg:'Akun petugas belum diatur. Isi tab "Petugas" di spreadsheet CANTIKA DATABASE.' };
+
+    const user = String(d.user||'').trim().toLowerCase();
+    const pw = String(d.pw||'');
+    let idx = -1;
+    v.forEach(function(r,i){
+      if (idx >= 0 || !r[KOL.hash] || !r[KOL.salt]) return;
+      if (String(r[KOL.aktif]||'YA').toUpperCase() === 'TIDAK') return;
+      if (samaPersis(String(r[KOL.user]).trim().toLowerCase(), user) && samaPersis(hashSandi(pw, String(r[KOL.salt])), String(r[KOL.hash]))) idx = i;
+    });
+    if (idx < 0){
+      cache.put(kGagal, String(gagal + 1), KUNCI_DETIK);
+      return { ok:false, msg:'NIP/username atau kata sandi salah.' };
+    }
+    cache.remove(kGagal);
+    sh.getRange(idx+2, KOL.terakhir+1).setValue(new Date());
+    const token = Utilities.getUuid() + Utilities.getUuid().replace(/-/g,'');
+    cache.put('sesi_' + token, versiSesi(), SESI_DETIK);
+    return { ok:true, token:token, ttl:SESI_DETIK };
+  } finally {
+    lock.releaseLock();
   }
-  cache.remove(kGagal);
-  const token = Utilities.getUuid() + Utilities.getUuid().replace(/-/g,'');
-  cache.put('sesi_' + token, versiSesi(), SESI_DETIK);
-  return { ok:true, token:token, ttl:SESI_DETIK };
 }
 
 function versiSesi(){
@@ -231,8 +236,6 @@ function aman(v){
   const t = String(v);
   return /^[=+\-@]/.test(t) ? "'" + t : t;
 }
-
-function escHtml(t){ return String(t).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 
 function rows(s, name){
   const sh = s.getSheetByName(name);
