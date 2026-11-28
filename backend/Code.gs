@@ -10,7 +10,7 @@
       Kolom Aktif = TIDAK untuk menonaktifkan akun. Ganti sandi: isi lagi SandiBaru.
     - Login menghasilkan token sesi acak yang berlaku 2 jam (CacheService).
     - Data petugas (triase, konsultasi) hanya dikirim bila token sah.
-    - 5x salah sandi berturut-turut = login dikunci 15 menit.
+    - 5x salah sandi berturut-turut untuk satu username = username itu dikunci 15 menit.
 */
 
 const SHEET_ID = '1nGiFerfKfGLRLl8rZNkzB9_M6w6yh2jJ6AujtAz6aKY'; // CANTIKA DATABASE
@@ -26,7 +26,7 @@ const TABS = {
   Skrining:   ['Waktu','Kode','Nama','Tipe','UsiaKehamilan','Umur','HP','Kalurahan','Padukuhan','SkorPre','SkorPost','Triase','JmlRisiko','CatatanRisiko','Status'],
   Lapor:      ['Waktu','Kode','Jenis','Kalurahan','Padukuhan','Deskripsi','HP','Status'],
   Konsultasi: ['Waktu','Kode','Nama','Kategori','Umur','HP','Kalurahan','Padukuhan','Masalah','Mode','Hari','Antrean','Status'],
-  Petugas:    ['Username','SandiBaru','Aktif','Hash','Salt','TerakhirLogin']
+  Petugas:    ['Username','SandiBaru','Aktif','Hash','Salt','TerakhirLogin','Keterangan']
 };
 
 // Jalankan ini SEKALI (menu Run > setup) untuk menyiapkan tab & judul kolom.
@@ -68,6 +68,7 @@ function prosesSandiBaru(){
   let ubah = false;
   v.forEach(function(r){
     const baru = String(r[KOL.baru]||'');
+    if (baru && baru.length < 8){ r[KOL.baru] = ''; r[KOL.hash] = ''; r[KOL.salt] = ''; ubah = true; return; }
     if (baru){
       const salt = Utilities.getUuid();
       r[KOL.salt] = salt;
@@ -87,6 +88,28 @@ function prosesSandiBaru(){
 // Mengganti "versi sesi" membuat semua token lama tidak berlaku.
 function cabutSemuaSesi(){
   PropertiesService.getScriptProperties().setProperty('SESI_VERSI', Utilities.getUuid());
+}
+
+// Sekali jalan: siapkan baris akun tim (tanpa sandi). Tidak menimpa baris yang sudah ada.
+function isiAkunTim(){
+  const sh = sheetPetugas();
+  sh.getRange(1,1,1,TABS.Petugas.length).setValues([TABS.Petugas]).setFontWeight('bold');
+  const tim = [
+    ['kesling','Tenaga Sanitasi Lingkungan (ketua tim)'],
+    ['bidan','Bidan - modul catin & ANC'],
+    ['drg','Dokter gigi - mutu klinis'],
+    ['terapisgigi','Terapis gigi - kanal WA & lapangan'],
+    ['promkes','Promkes - KIE & monev']
+  ];
+  const n = sh.getLastRow();
+  const ada = n < 2 ? [] : sh.getRange(2,1,n-1,1).getValues().map(function(r){ return String(r[0]).trim().toLowerCase(); });
+  tim.forEach(function(t){
+    if (ada.indexOf(t[0]) < 0) sh.appendRow([t[0], '', 'YA', '', '', '', t[1]]);
+  });
+  sh.setColumnWidth(1, 140); sh.setColumnWidth(2, 160); sh.setColumnWidth(7, 280);
+  sh.getRange('B1').setNote('Isi sandi baru di sini (min. 8 karakter). Saat login berikutnya otomatis diacak lalu dikosongkan.');
+  sh.getRange('A1').setNote('Username boleh diganti (misal NIP). Tulis TIDAK di kolom Aktif untuk menonaktifkan akun.');
+  sh.hideColumns(4, 2); // Hash & Salt disembunyikan agar tidak terhapus tak sengaja
 }
 
 /* ================= Autentikasi ================= */
@@ -109,7 +132,9 @@ function samaPersis(a, b){ // perbandingan waktu-konstan
 
 function login(d){
   const cache = CacheService.getScriptCache();
-  const kGagal = 'gagal_login';
+  const user = String(d.user||'').trim().toLowerCase();
+  const pw = String(d.pw||'');
+  const kGagal = 'gagal_' + Utilities.base64EncodeWebSafe(user).slice(0,200);
   const gagal = Number(cache.get(kGagal) || 0);
   if (gagal >= MAKS_GAGAL) return { ok:false, msg:'Terlalu banyak percobaan. Coba lagi 15 menit lagi.' };
 
@@ -123,8 +148,6 @@ function login(d){
     const akun = v.filter(function(r){ return r[KOL.user] && r[KOL.hash] && r[KOL.salt]; });
     if (!akun.length) return { ok:false, msg:'Akun petugas belum diatur. Isi tab "Petugas" di spreadsheet CANTIKA DATABASE.' };
 
-    const user = String(d.user||'').trim().toLowerCase();
-    const pw = String(d.pw||'');
     let idx = -1;
     v.forEach(function(r,i){
       if (idx >= 0 || !r[KOL.hash] || !r[KOL.salt]) return;
