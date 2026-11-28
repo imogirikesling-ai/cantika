@@ -1,118 +1,124 @@
-/*  CANTIKA — Backend Google Apps Script
-    Spreadsheet sebagai database. Jalankan setup() SEKALI untuk membuat tab + kolom.
-    Deploy > Manage deployments > edit (pensil) > Version: New version > Deploy
-    (Execute as: Me, Who has access: Anyone) — URL /exec tetap sama.
+/*  CANTIKA — Backend Google Apps Script (v3)
+    Spreadsheet: CANTIKA DATABASE. Deploy > Kelola deployment > edit > Versi baru > Terapkan
+    (Jalankan sebagai: Saya, Akses: Siapa saja) — URL /exec tetap sama.
 
-    KEAMANAN PETUGAS
-    - Akun petugas diatur di tab "Petugas" pada spreadsheet CANTIKA DATABASE:
-      isi kolom Username dan SandiBaru. Saat login berikutnya, SandiBaru otomatis
-      diubah menjadi hash SHA-256 + salt lalu dikosongkan (tidak tersimpan sebagai teks).
-      Kolom Aktif = TIDAK untuk menonaktifkan akun. Ganti sandi: isi lagi SandiBaru.
-    - Login menghasilkan token sesi acak yang berlaku 2 jam (CacheService).
-    - Data petugas (triase, konsultasi) hanya dikirim bila token sah.
-    - 5x salah sandi berturut-turut untuk satu username = username itu dikunci 15 menit.
+    KEAMANAN PETUGAS (standar berlapis)
+    1. "Saya bukan robot" (Google reCAPTCHA v2) diverifikasi di server.
+       Kunci rahasia disimpan di Script Properties: RECAPTCHA_SECRET (diisi admin, tidak ada di kode).
+    2. Username + kata sandi (hash SHA-256 berulang + salt).
+    3. Kode verifikasi 6 angka dikirim ke email petugas (berlaku 5 menit, maks. 5 kali salah).
+    4. Sandi lemah wajib diganti setelah verifikasi. Lupa sandi = kode reset lewat email.
+    5. Sesi berakhir setelah 15 menit tidak aktif, maksimal 2 jam. 5x salah sandi = username dikunci 15 menit.
+
+    TAB "Petugas": Username | SandiBaru | Aktif | Hash | Salt | TerakhirLogin | Keterangan | Email | StatusSandi
+    - Akun baru / reset oleh admin: isi Username, Email, dan SandiBaru (min. 8 karakter, ada huruf & angka).
+    - Aktif = TIDAK untuk menonaktifkan akun.
 */
 
 const SHEET_ID = '1nGiFerfKfGLRLl8rZNkzB9_M6w6yh2jJ6AujtAz6aKY'; // CANTIKA DATABASE
+const HOST_DIIZINKAN = ['cantika-six.vercel.app'];
 
-const SESI_DETIK   = 2 * 60 * 60; // masa berlaku token login
+const SESI_IDLE    = 15 * 60;      // detik tanpa aktivitas
+const SESI_MAKS    = 2 * 60 * 60;  // umur maksimal sesi
+const OTP_DETIK    = 5 * 60;
+const RESET_DETIK  = 10 * 60;
+const OTP_MAKS     = 5;
 const MAKS_GAGAL   = 5;
 const KUNCI_DETIK  = 15 * 60;
 const PUTARAN_HASH = 500;
 
-function ss(){ return SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet(); }
+function ss(){ return SpreadsheetApp.openById(SHEET_ID); }
+function props(){ return PropertiesService.getScriptProperties(); }
+function cache(){ return CacheService.getScriptCache(); }
 
 const TABS = {
-  Skrining:   ['Waktu','Kode','Nama','Tipe','UsiaKehamilan','Umur','HP','Kalurahan','Padukuhan','SkorPre','SkorPost','Triase','JmlRisiko','CatatanRisiko','Status'],
-  Lapor:      ['Waktu','Kode','Jenis','Kalurahan','Padukuhan','Deskripsi','HP','Status'],
-  Konsultasi: ['Waktu','Kode','Nama','Kategori','Umur','HP','Kalurahan','Padukuhan','Masalah','Mode','Hari','Antrean','Status'],
-  Petugas:    ['Username','SandiBaru','Aktif','Hash','Salt','TerakhirLogin','Keterangan']
+  Skrining:   ['Waktu','Kode','Nama','Tipe','UsiaKehamilan','Umur','HP','Kalurahan','Padukuhan','SkorPre','SkorPost','Triase','JmlRisiko','CatatanRisiko','Status',
+               'Versi','VersiPersetujuan','SetujuRiset','WaktuSetuju','JawabanPre','JawabanPost','BenarPre','BenarPost','DurasiPreDetik','DurasiPostDetik',
+               'KondisiRumah','KodeRumah','Pos','Grup','CatatanData'],
+  Lapor:      ['Waktu','Kode','Jenis','Kalurahan','Padukuhan','Deskripsi','HP','Status','Persetujuan','Pos'],
+  Konsultasi: ['Waktu','Kode','Nama','Kategori','Umur','HP','Kalurahan','Padukuhan','Masalah','Mode','Hari','Antrean','Status','Persetujuan','Pos'],
+  Petugas:    ['Username','SandiBaru','Aktif','Hash','Salt','TerakhirLogin','Keterangan','Email','StatusSandi']
 };
 
-// Jalankan ini SEKALI (menu Run > setup) untuk menyiapkan tab & judul kolom.
-function setup(){
+function setup(){ Object.keys(TABS).forEach(function(n){ sheet(n); }); }
+
+function sheet(name){
   const s = ss();
-  Object.keys(TABS).forEach(function(name){
-    let sh = s.getSheetByName(name) || s.insertSheet(name);
-    if (sh.getLastRow() === 0){
-      sh.getRange(1,1,1,TABS[name].length).setValues([TABS[name]]).setFontWeight('bold');
-      sh.setFrozenRows(1);
-    }
-  });
-  const def = s.getSheetByName('Sheet1');
-  if (def && def.getLastRow() === 0) s.deleteSheet(def);
-}
-
-/* ================= Akun petugas (tab "Petugas") ================= */
-
-const KOL = { user:0, baru:1, aktif:2, hash:3, salt:4, terakhir:5 };
-
-function sheetPetugas(){
-  const s = ss();
-  let sh = s.getSheetByName('Petugas');
-  if (!sh){
-    sh = s.insertSheet('Petugas');
-    sh.getRange(1,1,1,TABS.Petugas.length).setValues([TABS.Petugas]).setFontWeight('bold');
-    sh.setFrozenRows(1);
-    sh.getRange('A1').setNote('Isi Username dan SandiBaru (min. 8 karakter). Saat login berikutnya sandi otomatis diacak (hash) dan kolom SandiBaru dikosongkan.');
-  }
+  let sh = s.getSheetByName(name);
+  if (!sh) sh = s.insertSheet(name);
+  pastikanKolom(sh, TABS[name]);
   return sh;
 }
 
-// Ubah semua SandiBaru menjadi hash lalu kosongkan kolomnya.
-function prosesSandiBaru(){
-  const sh = sheetPetugas();
-  const n = sh.getLastRow();
-  if (n < 2) return false;
-  const v = sh.getRange(2,1,n-1,TABS.Petugas.length).getValues();
-  let ubah = false;
-  v.forEach(function(r){
-    const baru = String(r[KOL.baru]||'');
-    if (baru && baru.length < 8){ r[KOL.baru] = ''; r[KOL.hash] = ''; r[KOL.salt] = ''; ubah = true; return; }
-    if (baru){
-      const salt = Utilities.getUuid();
-      r[KOL.salt] = salt;
-      r[KOL.hash] = hashSandi(baru, salt);
-      r[KOL.baru] = '';
-      if (!r[KOL.aktif]) r[KOL.aktif] = 'YA';
-      ubah = true;
-    }
-  });
-  if (ubah){
-    sh.getRange(2,1,v.length,TABS.Petugas.length).setValues(v);
-    cabutSemuaSesi();
+// Menambah judul kolom yang belum ada di ujung kanan (data lama tidak bergeser).
+function pastikanKolom(sh, cols){
+  const lc = sh.getLastColumn();
+  let head = lc ? sh.getRange(1,1,1,lc).getValues()[0].map(String) : [];
+  const kurang = cols.filter(function(c){ return head.indexOf(c) < 0; });
+  if (kurang.length){
+    sh.getRange(1, head.length+1, 1, kurang.length).setValues([kurang]).setFontWeight('bold');
+    head = head.concat(kurang);
   }
-  return ubah;
+  if (sh.getFrozenRows() === 0) sh.setFrozenRows(1);
+  return head;
 }
 
-// Mengganti "versi sesi" membuat semua token lama tidak berlaku.
-function cabutSemuaSesi(){
-  PropertiesService.getScriptProperties().setProperty('SESI_VERSI', Utilities.getUuid());
+function tambahBaris(name, obj){
+  const lock = LockService.getScriptLock(); lock.waitLock(15000);
+  try{
+    const sh = sheet(name);
+    const head = pastikanKolom(sh, TABS[name]);
+    sh.appendRow(head.map(function(h){ return Object.prototype.hasOwnProperty.call(obj,h) ? obj[h] : ''; }));
+  } finally { lock.releaseLock(); }
 }
 
-// Sekali jalan: siapkan baris akun tim (tanpa sandi). Tidak menimpa baris yang sudah ada.
-function isiAkunTim(){
-  const sh = sheetPetugas();
-  sh.getRange(1,1,1,TABS.Petugas.length).setValues([TABS.Petugas]).setFontWeight('bold');
-  const tim = [
-    ['kesling','Tenaga Sanitasi Lingkungan (ketua tim)'],
-    ['bidan','Bidan - modul catin & ANC'],
-    ['drg','Dokter gigi - mutu klinis'],
-    ['terapisgigi','Terapis gigi - kanal WA & lapangan'],
-    ['promkes','Promkes - KIE & monev']
-  ];
+/* ================= Akun petugas ================= */
+
+function bacaPetugas(){
+  const sh = sheet('Petugas');
+  const head = pastikanKolom(sh, TABS.Petugas);
   const n = sh.getLastRow();
-  const ada = n < 2 ? [] : sh.getRange(2,1,n-1,1).getValues().map(function(r){ return String(r[0]).trim().toLowerCase(); });
-  tim.forEach(function(t){
-    if (ada.indexOf(t[0]) < 0) sh.appendRow([t[0], '', 'YA', '', '', '', t[1]]);
+  const v = n < 2 ? [] : sh.getRange(2,1,n-1,head.length).getValues();
+  const rows = v.map(function(r,i){ const o={_row:i+2}; head.forEach(function(h,j){ o[h]=r[j]; }); return o; });
+  return { sh:sh, head:head, rows:rows };
+}
+function tulisSel(P, row, kolom, nilai){ const c = P.head.indexOf(kolom); if (c>=0) P.sh.getRange(row, c+1).setValue(nilai); }
+function cariAkun(P, user){
+  user = String(user||'').trim().toLowerCase();
+  return P.rows.filter(function(r){ return String(r.Username).trim().toLowerCase() === user && user; })[0] || null;
+}
+function aktif(r){ return r && String(r.Aktif||'YA').toUpperCase() !== 'TIDAK'; }
+function stempel(){ return Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd/MM/yyyy HH:mm'); }
+
+// Sandi baru yang diisi admin di kolom SandiBaru -> diperiksa kekuatannya, di-hash, lalu dikosongkan.
+function prosesSandiBaru(P){
+  P.rows.forEach(function(r){
+    const baru = String(r.SandiBaru||'');
+    if (!baru) return;
+    const k = kuatSandi(baru, r.Username);
+    tulisSel(P, r._row, 'SandiBaru', '');
+    if (!k.ok){ tulisSel(P, r._row, 'StatusSandi', 'DITOLAK ' + stempel() + ': ' + k.msg); r.SandiBaru=''; return; }
+    const salt = Utilities.getUuid();
+    tulisSel(P, r._row, 'Salt', salt); tulisSel(P, r._row, 'Hash', hashSandi(baru, salt));
+    if (!r.Aktif) tulisSel(P, r._row, 'Aktif', 'YA');
+    tulisSel(P, r._row, 'StatusSandi', 'Diatur admin ' + stempel());
+    r.Salt = salt; r.Hash = hashSandi(baru, salt); r.SandiBaru = '';
+    naikkanVersiUser(r.Username);
   });
-  sh.setColumnWidth(1, 140); sh.setColumnWidth(2, 160); sh.setColumnWidth(7, 280);
-  sh.getRange('B1').setNote('Isi sandi baru di sini (min. 8 karakter). Saat login berikutnya otomatis diacak lalu dikosongkan.');
-  sh.getRange('A1').setNote('Username boleh diganti (misal NIP). Tulis TIDAK di kolom Aktif untuk menonaktifkan akun.');
-  sh.hideColumns(4, 2); // Hash & Salt disembunyikan agar tidak terhapus tak sengaja
 }
 
-/* ================= Autentikasi ================= */
+function kuatSandi(pw, user){
+  pw = String(pw||''); const u = String(user||'').trim().toLowerCase();
+  if (pw.length < 8) return { ok:false, msg:'minimal 8 karakter' };
+  if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return { ok:false, msg:'harus berisi huruf dan angka' };
+  if (u && u.length >= 3 && pw.toLowerCase().indexOf(u) >= 0) return { ok:false, msg:'tidak boleh mengandung username' };
+  if (/(.)\1{3,}/.test(pw)) return { ok:false, msg:'ada karakter yang berulang 4 kali atau lebih' };
+  if (deret(pw.toLowerCase()) >= 4) return { ok:false, msg:'ada deret berurutan seperti 1234 atau abcd' };
+  const umum = ['password','sandi','katasandi','cantika','puskesmas','imogiri','qwerty','bantul','admin'];
+  if (umum.some(function(w){ return pw.toLowerCase().indexOf(w) >= 0; }) && pw.length < 12) return { ok:false, msg:'terlalu mudah ditebak (kata umum)' };
+  return { ok:true };
+}
+function deret(s){ let best=1, up=1, dn=1; for (let i=1;i<s.length;i++){ const a=s.charCodeAt(i-1), b=s.charCodeAt(i); up=(b===a+1)?up+1:1; dn=(b===a-1)?dn+1:1; best=Math.max(best,up,dn); } return best; }
 
 function hashSandi(pw, salt){
   let h = salt + '|' + pw;
@@ -121,70 +127,166 @@ function hashSandi(pw, salt){
   }
   return h;
 }
+function samaPersis(a, b){ a=String(a); b=String(b); if (a.length!==b.length) return false; let x=0; for (let i=0;i<a.length;i++) x|=a.charCodeAt(i)^b.charCodeAt(i); return x===0; }
+function kunci(user){ return Utilities.base64EncodeWebSafe(String(user||'').trim().toLowerCase()).slice(0,180); }
+function kodeAcak(){
+  const b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid());
+  let n = 0; for (let i=0;i<4;i++) n = n*256 + ((b[i]+256)%256);
+  return ('000000' + (n % 1000000)).slice(-6);
+}
+function idAcak(){ return Utilities.getUuid().replace(/-/g,'') + Utilities.getUuid().replace(/-/g,''); }
+function samarkanEmail(e){ e=String(e||''); const p=e.split('@'); if (p.length!==2) return ''; return p[0].slice(0,2) + '***@' + p[1]; }
+function emailValid(e){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e||'').trim()); }
 
-function samaPersis(a, b){ // perbandingan waktu-konstan
-  a = String(a); b = String(b);
-  if (a.length !== b.length) return false;
-  let x = 0;
-  for (let i = 0; i < a.length; i++) x |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return x === 0;
+/* ---- versi sesi: global (cabut semua) & per pengguna (ganti sandi) ---- */
+function versiGlobal(){ let v = props().getProperty('SESI_VERSI'); if (!v){ v = Utilities.getUuid(); props().setProperty('SESI_VERSI', v); } return v; }
+function cabutSemuaSesi(){ props().setProperty('SESI_VERSI', Utilities.getUuid()); }
+function versiUser(u){ return props().getProperty('uv_' + kunci(u)) || '0'; }
+function naikkanVersiUser(u){ props().setProperty('uv_' + kunci(u), Utilities.getUuid()); }
+
+function buatSesi(user){
+  const token = idAcak();
+  cache().put('sesi_' + token, JSON.stringify({ u:String(user), v:versiGlobal(), uv:versiUser(user), iat:Date.now() }), SESI_IDLE);
+  return token;
+}
+function cekSesi(token){
+  if (!token || String(token).length < 40) return null;
+  const raw = cache().get('sesi_' + token); if (!raw) return null;
+  let s; try{ s = JSON.parse(raw); }catch(e){ return null; }
+  if (s.v !== versiGlobal() || s.uv !== versiUser(s.u)) return null;
+  if (Date.now() - s.iat > SESI_MAKS*1000){ cache().remove('sesi_' + token); return null; }
+  const P = bacaPetugas(); const r = cariAkun(P, s.u);
+  if (!aktif(r)) return null;
+  cache().put('sesi_' + token, raw, SESI_IDLE); // perpanjang selama aktif
+  return { user:s.u, row:r };
 }
 
-function login(d){
-  const cache = CacheService.getScriptCache();
-  const user = String(d.user||'').trim().toLowerCase();
-  const pw = String(d.pw||'');
-  const kGagal = 'gagal_' + Utilities.base64EncodeWebSafe(user).slice(0,200);
-  const gagal = Number(cache.get(kGagal) || 0);
-  if (gagal >= MAKS_GAGAL) return { ok:false, msg:'Terlalu banyak percobaan. Coba lagi 15 menit lagi.' };
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try{
-    prosesSandiBaru();
-    const sh = sheetPetugas();
-    const n = sh.getLastRow();
-    const v = n < 2 ? [] : sh.getRange(2,1,n-1,TABS.Petugas.length).getValues();
-    const akun = v.filter(function(r){ return r[KOL.user] && r[KOL.hash] && r[KOL.salt]; });
-    if (!akun.length) return { ok:false, msg:'Akun petugas belum diatur. Isi tab "Petugas" di spreadsheet CANTIKA DATABASE.' };
-
-    let idx = -1;
-    v.forEach(function(r,i){
-      if (idx >= 0 || !r[KOL.hash] || !r[KOL.salt]) return;
-      if (String(r[KOL.aktif]||'YA').toUpperCase() === 'TIDAK') return;
-      if (samaPersis(String(r[KOL.user]).trim().toLowerCase(), user) && samaPersis(hashSandi(pw, String(r[KOL.salt])), String(r[KOL.hash]))) idx = i;
-    });
-    if (idx < 0){
-      cache.put(kGagal, String(gagal + 1), KUNCI_DETIK);
-      return { ok:false, msg:'NIP/username atau kata sandi salah.' };
-    }
-    cache.remove(kGagal);
-    sh.getRange(idx+2, KOL.terakhir+1).setValue(new Date());
-    const token = Utilities.getUuid() + Utilities.getUuid().replace(/-/g,'');
-    cache.put('sesi_' + token, versiSesi(), SESI_DETIK);
-    return { ok:true, token:token, ttl:SESI_DETIK };
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-function versiSesi(){
-  const props = PropertiesService.getScriptProperties();
-  let v = props.getProperty('SESI_VERSI');
-  if (!v){ v = Utilities.getUuid(); props.setProperty('SESI_VERSI', v); }
-  return v;
-}
-
-function tokenSah(token){
-  if (!token || String(token).length < 40) return false;
-  const v = CacheService.getScriptCache().get('sesi_' + token);
-  return !!v && v === versiSesi();
-}
-
-function logout(d){
-  if (d.token) CacheService.getScriptCache().remove('sesi_' + d.token);
+/* ---- reCAPTCHA ---- */
+function cekCaptcha(resp){
+  const secret = props().getProperty('RECAPTCHA_SECRET');
+  if (!secret) return { ok:false, msg:'Verifikasi "Saya bukan robot" belum dikonfigurasi oleh admin.' };
+  if (!resp) return { ok:false, msg:'Centang "Saya bukan robot" dulu.' };
+  const r = UrlFetchApp.fetch('https://www.google.com/recaptcha/api/siteverify', { method:'post', payload:{ secret:secret, response:String(resp) }, muteHttpExceptions:true });
+  let j = {}; try{ j = JSON.parse(r.getContentText()); }catch(e){}
+  if (!j.success) return { ok:false, msg:'Verifikasi "Saya bukan robot" gagal atau kedaluwarsa. Centang ulang.' };
+  if (j.hostname && HOST_DIIZINKAN.indexOf(j.hostname) < 0) return { ok:false, msg:'Asal permintaan tidak dikenal.' };
   return { ok:true };
 }
+
+/* ---- email ---- */
+function kirimKode(email, kode, jenis){
+  const judul = jenis === 'reset' ? 'Kode reset kata sandi CANTIKA' : 'Kode masuk CANTIKA';
+  const ket = jenis === 'reset' ? 'untuk mengganti kata sandi akun petugas CANTIKA' : 'untuk masuk ke dasbor petugas CANTIKA';
+  const menit = Math.round((jenis === 'reset' ? RESET_DETIK : OTP_DETIK)/60);
+  MailApp.sendEmail({
+    to: email, name: 'CANTIKA Puskesmas Imogiri I', subject: judul + ': ' + kode,
+    body: 'Kode ' + ket + ': ' + kode + '\nBerlaku ' + menit + ' menit. Jangan berikan kode ini kepada siapa pun, termasuk yang mengaku petugas.\nJika Anda tidak sedang masuk ke CANTIKA, abaikan email ini dan segera hubungi admin.',
+    htmlBody: '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a271e"><p>Kode ' + ket + ':</p><p style="font-size:28px;letter-spacing:6px;font-weight:bold;margin:8px 0">' + kode + '</p><p>Berlaku <b>' + menit + ' menit</b>. Jangan berikan kode ini kepada siapa pun, termasuk yang mengaku petugas.</p><p style="color:#566b60">Jika Anda tidak sedang masuk ke CANTIKA, abaikan email ini dan segera hubungi admin.</p></div>'
+  });
+}
+
+/* ---- alur masuk ---- */
+function login(d){
+  const cap = cekCaptcha(d.captcha); if (!cap.ok) return { ok:false, msg:cap.msg, ulangCaptcha:true };
+  const user = String(d.user||'').trim().toLowerCase();
+  const kg = 'gagal_' + kunci(user);
+  const gagal = Number(cache().get(kg) || 0);
+  if (gagal >= MAKS_GAGAL) return { ok:false, msg:'Terlalu banyak percobaan. Coba lagi 15 menit lagi.', ulangCaptcha:true };
+
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  let r, P;
+  try{ P = bacaPetugas(); prosesSandiBaru(P); r = cariAkun(P, user); } finally { lock.releaseLock(); }
+
+  const cocok = r && aktif(r) && r.Hash && r.Salt && samaPersis(hashSandi(String(d.pw||''), String(r.Salt)), String(r.Hash));
+  if (!cocok){
+    cache().put(kg, String(gagal + 1), KUNCI_DETIK);
+    return { ok:false, msg:'NIP/username atau kata sandi salah.', ulangCaptcha:true };
+  }
+  cache().remove(kg);
+  if (!emailValid(r.Email)) return { ok:false, msg:'Akun ini belum memiliki email terdaftar. Minta admin mengisi kolom Email di tab Petugas.', ulangCaptcha:true };
+
+  const kode = kodeAcak(), ch = idAcak();
+  const wajibGanti = !kuatSandi(String(d.pw||''), r.Username).ok;
+  cache().put('otp_' + ch, JSON.stringify({ u:r.Username, h:hashSandi(kode, ch), n:0, wg:wajibGanti }), OTP_DETIK);
+  kirimKode(String(r.Email).trim(), kode, 'masuk');
+  return { ok:true, langkah:'otp', ch:ch, email:samarkanEmail(r.Email), detik:OTP_DETIK };
+}
+
+function cocokkanKode(prefix, ch, kode){
+  const raw = cache().get(prefix + ch); if (!raw) return { ok:false, msg:'Kode sudah kedaluwarsa. Ulangi dari awal.', habis:true };
+  const o = JSON.parse(raw);
+  if (o.n >= OTP_MAKS){ cache().remove(prefix + ch); return { ok:false, msg:'Terlalu banyak salah kode. Ulangi dari awal.', habis:true }; }
+  if (!/^\d{6}$/.test(String(kode||'')) || !samaPersis(hashSandi(String(kode), ch), o.h)){
+    o.n++; cache().put(prefix + ch, JSON.stringify(o), prefix === 'otp_' ? OTP_DETIK : RESET_DETIK);
+    return { ok:false, msg:'Kode salah. Sisa percobaan: ' + (OTP_MAKS - o.n) + '.', habis:o.n >= OTP_MAKS };
+  }
+  cache().remove(prefix + ch);
+  return { ok:true, o:o };
+}
+
+function verifikasiOtp(d){
+  const c = cocokkanKode('otp_', String(d.ch||''), d.kode); if (!c.ok) return c;
+  const P = bacaPetugas(); const r = cariAkun(P, c.o.u);
+  if (!aktif(r)) return { ok:false, msg:'Akun tidak aktif.', habis:true };
+  if (c.o.wg){
+    const tiket = idAcak();
+    cache().put('ganti_' + tiket, JSON.stringify({ u:r.Username }), RESET_DETIK);
+    return { ok:true, langkah:'ganti', tiket:tiket, msg:'Kata sandi Anda terlalu lemah dan wajib diganti sekarang.' };
+  }
+  const terakhir = r.TerakhirLogin ? Utilities.formatDate(new Date(r.TerakhirLogin), 'Asia/Jakarta', 'dd/MM/yyyy HH:mm') : '';
+  tulisSel(P, r._row, 'TerakhirLogin', new Date());
+  return { ok:true, token:buatSesi(r.Username), idle:SESI_IDLE, user:r.Username, terakhir:terakhir };
+}
+
+function setelSandi(P, r, pw){
+  const k = kuatSandi(pw, r.Username); if (!k.ok) return { ok:false, msg:'Kata sandi ' + k.msg + '.' };
+  const salt = Utilities.getUuid();
+  tulisSel(P, r._row, 'Salt', salt); tulisSel(P, r._row, 'Hash', hashSandi(pw, salt)); tulisSel(P, r._row, 'SandiBaru', '');
+  tulisSel(P, r._row, 'StatusSandi', 'Diganti pengguna ' + stempel());
+  naikkanVersiUser(r.Username);
+  return { ok:true };
+}
+
+function gantiSandi(d){
+  const raw = cache().get('ganti_' + String(d.tiket||'')); if (!raw) return { ok:false, msg:'Waktu habis. Silakan masuk ulang.', habis:true };
+  if (String(d.pw1||'') !== String(d.pw2||'')) return { ok:false, msg:'Kedua kata sandi tidak sama.' };
+  const o = JSON.parse(raw); const P = bacaPetugas(); const r = cariAkun(P, o.u);
+  if (!aktif(r)) return { ok:false, msg:'Akun tidak aktif.', habis:true };
+  const s = setelSandi(P, r, String(d.pw1||'')); if (!s.ok) return s;
+  cache().remove('ganti_' + d.tiket);
+  tulisSel(P, r._row, 'TerakhirLogin', new Date());
+  return { ok:true, token:buatSesi(r.Username), idle:SESI_IDLE, user:r.Username };
+}
+
+function lupaSandi(d){
+  const cap = cekCaptcha(d.captcha); if (!cap.ok) return { ok:false, msg:cap.msg, ulangCaptcha:true };
+  const user = String(d.user||'').trim().toLowerCase();
+  const kl = 'lupa_' + kunci(user); const n = Number(cache().get(kl) || 0);
+  const ch = idAcak();
+  const umum = { ok:true, ch:ch, msg:'Jika username terdaftar dan memiliki email, kode reset sudah dikirim ke email tersebut.' };
+  if (n >= 3) return umum;
+  cache().put(kl, String(n + 1), KUNCI_DETIK);
+  const P = bacaPetugas(); const r = cariAkun(P, user);
+  if (!aktif(r) || !emailValid(r.Email)) return umum; // jawaban sama agar username tidak bisa ditebak
+  const kode = kodeAcak();
+  cache().put('reset_' + ch, JSON.stringify({ u:r.Username, h:hashSandi(kode, ch), n:0 }), RESET_DETIK);
+  kirimKode(String(r.Email).trim(), kode, 'reset');
+  return umum;
+}
+
+function resetSandi(d){
+  if (String(d.pw1||'') !== String(d.pw2||'')) return { ok:false, msg:'Kedua kata sandi tidak sama.' };
+  const raw = cache().get('reset_' + String(d.ch||''));
+  if (raw){ const k = kuatSandi(String(d.pw1||''), JSON.parse(raw).u); if (!k.ok) return { ok:false, msg:'Kata sandi ' + k.msg + '.' }; }
+  const c = cocokkanKode('reset_', String(d.ch||''), d.kode); if (!c.ok) return c;
+  const P = bacaPetugas(); const r = cariAkun(P, c.o.u);
+  if (!aktif(r)) return { ok:false, msg:'Akun tidak aktif.', habis:true };
+  const s = setelSandi(P, r, String(d.pw1||''));
+  if (!s.ok) return { ok:false, msg:s.msg + ' Minta kode baru lalu ulangi.', habis:true };
+  return { ok:true, msg:'Kata sandi berhasil diganti. Silakan masuk dengan kata sandi baru.' };
+}
+
+function logout(d){ if (d.token) cache().remove('sesi_' + d.token); return { ok:true }; }
 
 /* ================= Data ================= */
 
@@ -210,19 +312,38 @@ function dataPetugas(){
 function doPost(e){
   try{
     const d = JSON.parse(e.postData.contents);
-    const s = ss();
-    if (d.action === 'login')   return json(login(d));
-    if (d.action === 'logout')  return json(logout(d));
-    if (d.action === 'petugas'){
-      if (!tokenSah(d.token)) return json({ error:'auth' });
-      return json(dataPetugas());
-    }
-    if (d.action === 'skrining'){
-      s.getSheetByName('Skrining').appendRow([new Date(), aman(d.kode), aman(d.nama), aman(d.tipe), aman(d.uk), aman(d.umur), aman(d.hp), aman(d.desa), aman(d.pad), d.pre, d.post, aman(d.triase), d.riskCount, aman((d.riskList||[]).join('; ')), 'baru']);
-    } else if (d.action === 'lapor'){
-      s.getSheetByName('Lapor').appendRow([new Date(), aman(d.kode), aman(d.jenis), aman(d.desa), aman(d.pad), aman(d.deskripsi), aman(d.hp), 'diterima']);
-    } else if (d.action === 'konsultasi'){
-      s.getSheetByName('Konsultasi').appendRow([new Date(), aman(d.kode), aman(d.nama), aman(d.kategori), aman(d.umur), aman(d.hp), aman(d.desa), aman(d.pad), aman(d.masalah), aman(d.mode), aman(d.hari), aman(d.antrean), 'terdaftar']);
+    switch (d.action){
+      case 'login':   return json(login(d));
+      case 'otp':     return json(verifikasiOtp(d));
+      case 'ganti':   return json(gantiSandi(d));
+      case 'lupa':    return json(lupaSandi(d));
+      case 'reset':   return json(resetSandi(d));
+      case 'logout':  return json(logout(d));
+      case 'petugas': {
+        const s = cekSesi(d.token); if (!s) return json({ error:'auth' });
+        const out = dataPetugas(); out.me = { user:s.user }; return json(out);
+      }
+      case 'skrining':
+        tambahBaris('Skrining', {
+          Waktu:new Date(), Kode:teks(d.kode), Nama:teks(d.nama), Tipe:teks(d.tipe), UsiaKehamilan:angka(d.uk), Umur:angka(d.umur), HP:teks(hpBersih(d.hp)),
+          Kalurahan:teks(d.desa), Padukuhan:teks(d.pad), SkorPre:angka(d.pre), SkorPost:angka(d.post), Triase:teks(d.triase), JmlRisiko:angka(d.riskCount),
+          CatatanRisiko:teks((d.riskList||[]).join('; ')), Status:'baru',
+          Versi:teks(d.versi), VersiPersetujuan:teks(d.ic), SetujuRiset:teks(d.setujuRiset), WaktuSetuju:teks(d.waktuSetuju),
+          JawabanPre:teks(d.jawabanPre), JawabanPost:teks(d.jawabanPost), BenarPre:teks(d.benarPre), BenarPost:teks(d.benarPost),
+          DurasiPreDetik:angka(d.durasiPre), DurasiPostDetik:angka(d.durasiPost), KondisiRumah:teks(d.kondisiRumah), KodeRumah:teks(d.kodeRumah),
+          Pos:teks(d.pos), Grup:teks(d.grup), CatatanData:teks(d.catatanData)
+        });
+        break;
+      case 'lapor':
+        tambahBaris('Lapor', { Waktu:new Date(), Kode:teks(d.kode), Jenis:teks(d.jenis), Kalurahan:teks(d.desa), Padukuhan:teks(d.pad), Deskripsi:teks(d.deskripsi),
+          HP:teks(hpBersih(d.hp)), Status:'diterima', Persetujuan:teks(d.persetujuan), Pos:teks(d.pos) });
+        break;
+      case 'konsultasi':
+        tambahBaris('Konsultasi', { Waktu:new Date(), Kode:teks(d.kode), Nama:teks(d.nama), Kategori:teks(d.kategori), Umur:angka(d.umur), HP:teks(hpBersih(d.hp)),
+          Kalurahan:teks(d.desa), Padukuhan:teks(d.pad), Masalah:teks(d.masalah), Mode:teks(d.mode), Hari:teks(d.hari), Antrean:angka(d.antrean), Status:'terdaftar',
+          Persetujuan:teks(d.persetujuan), Pos:teks(d.pos) });
+        break;
+      default: return json({ ok:false, error:'aksi tidak dikenal' });
     }
     return json({ ok:true });
   }catch(err){
@@ -233,12 +354,9 @@ function doPost(e){
 function doGet(e){
   const a = ((e.parameter.action)||'').toLowerCase();
   const s = ss();
-  if (a === 'petugas'){
-    // Data petugas tidak lagi dibuka lewat GET. Wajib login (POST + token).
-    return json({ error:'auth' });
-  }
+  if (a === 'petugas') return json({ error:'auth' }); // data petugas hanya lewat POST + sesi
   if (a === 'status'){
-    const kode = ((e.parameter.kode)||'').toUpperCase();
+    const kode = ((e.parameter.kode)||'').toUpperCase().slice(0,40);
     if (!kode) return json({ found:false });
     const lap = rows(s,'Lapor').filter(function(r){ return String(r.Kode).toUpperCase()===kode; })[0];
     if (lap) return json({ found:true, type:'lapor', jenis:lap.Jenis, desa:lap.Kalurahan, pad:lap.Padukuhan, status:lap.Status });
@@ -253,12 +371,10 @@ function doGet(e){
 
 /* ================= Utilitas ================= */
 
-// Cegah isian warga terbaca sebagai rumus di Spreadsheet (=, +, -, @).
-function aman(v){
-  if (v === undefined || v === null) return '';
-  const t = String(v);
-  return /^[=+\-@]/.test(t) ? "'" + t : t;
-}
+// Teks disimpan sebagai teks (awalan ') supaya nomor HP tidak kehilangan angka 0 dan isian tidak terbaca sebagai rumus.
+function teks(v){ if (v === undefined || v === null || v === '') return ''; return "'" + String(v).slice(0, 2000); }
+function angka(v){ const n = Number(v); return (v === '' || v === null || v === undefined || isNaN(n)) ? '' : n; }
+function hpBersih(v){ let s = String(v||'').replace(/[\s\-\.\(\)]/g,''); if (s.indexOf('+62')===0) s='0'+s.slice(3); else if (/^62\d/.test(s)) s='0'+s.slice(2); return s.replace(/\D/g,'').slice(0,15); }
 
 function rows(s, name){
   const sh = s.getSheetByName(name);
@@ -266,11 +382,14 @@ function rows(s, name){
   const v = sh.getDataRange().getValues();
   if (v.length < 2) return [];
   const h = v[0];
-  return v.slice(1).map(function(r){
-    const o = {}; h.forEach(function(k,i){ o[k] = r[i]; }); return o;
-  });
+  return v.slice(1).map(function(r){ const o = {}; h.forEach(function(k,i){ o[k] = r[i]; }); return o; });
 }
 
-function json(o){
-  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+function json(o){ return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+// Sekali jalan oleh admin dari editor: memicu layar izin Google (kirim email & cek reCAPTCHA) dan menyiapkan kolom.
+function izinkanLayanan(){
+  setup();
+  UrlFetchApp.fetch('https://www.google.com/recaptcha/api/siteverify', { method:'post', payload:{ secret:'x', response:'x' }, muteHttpExceptions:true });
+  Logger.log('Kuota email tersisa hari ini: ' + MailApp.getRemainingDailyQuota());
 }

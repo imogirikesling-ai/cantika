@@ -216,6 +216,22 @@ h1,h2,h3{text-wrap:balance}
 .surat-card.rose{border-left-color:var(--merah)}
 .surat-card h4{display:flex;gap:8px;align-items:center;margin:0 0 9px;font-size:14.5px;color:var(--teal-700)}
 .surat-card h4 svg{width:18px;height:18px;flex:0 0 auto}
+.btn-primary svg,.btn-ghost svg,.copybtn svg{width:16px;height:16px;display:inline-block;vertical-align:-3px;flex:0 0 auto}
+.field input.bad,.field select.bad{border-color:#b3261e;box-shadow:0 0 0 3px rgba(179,38,30,.12)}
+.ferr{color:#b3261e;font-size:11.5px;margin:5px 2px 0;line-height:1.4}
+.rq .qt{font-size:13.5px;margin-bottom:9px}
+.rq.bad{border-color:#b3261e}
+.warnbox{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;z-index:60;padding:16px}
+.warnbox .wb{background:var(--card);color:var(--ink);border-radius:18px;max-width:440px;width:100%;padding:18px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.warnbox h3{margin:0 0 8px;font-size:16px}
+.warnbox ul{margin:0 0 12px;padding-left:18px;font-size:13px;line-height:1.55;color:var(--ink-soft)}
+.consent{font-size:13px;line-height:1.6;color:var(--ink)}
+.consent h4{margin:14px 0 4px;font-size:13.5px;color:var(--teal-700)}
+.consent p,.consent ul{margin:0 0 6px}
+.consent ul{padding-left:18px}
+.cbox{display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 13px;margin:10px 0 0;font-size:13px;line-height:1.5}
+.cbox input{width:19px;height:19px;margin:1px 0 0;accent-color:var(--teal-700);flex:0 0 auto}
+.cbox small{display:block;color:var(--ink-faint);font-size:11.5px}
 .surat-card.rose h4{color:var(--merah)}
 .surat-card p{margin:0 0 10px;font-size:13.5px;line-height:1.62;color:var(--ink)}
 .surat-card p:last-child{margin-bottom:0}
@@ -397,13 +413,35 @@ const IMG={landing:'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAQDA
 /* ---------- Data ---------- */
 const DESA = ['Karangtalun','Imogiri','Wukirsari','Girirejo'];
 
-const RISIKO = [
-  {k:'septic', t:'Jarak sumber air ke septic tank < 10 m', s:'Ambang aman SNI 2398:2017 ≥ 10 m'},
-  {k:'lantai', t:'Lantai rumah masih tanah', s:'Lantai sehat harus kedap air'},
-  {k:'jamban', t:'Belum punya jamban sehat (leher angsa)', s:'Mencegah pencemaran tinja'},
-  {k:'air',    t:'Air minum belum dimasak / diolah', s:'Risiko diare berulang'},
-  {k:'nyamuk', t:'Ada genangan air / sampah terbuka', s:'Sarang nyamuk & lalat'}
+/* Kondisi rumah: pertanyaan netral (tanpa ambang/standar/penilaian) supaya responden menjawab apa adanya.
+   Penilaian risiko dilakukan diam-diam di risikoRumah(), tidak ditampilkan saat mengisi. */
+const RUMAH = [
+  {k:'sumber', q:'Sumber air utama untuk keperluan rumah tangga (masak, mandi, cuci)',
+   o:['Sumur gali','Sumur bor / pompa','Air perpipaan (PDAM / PAMSIMAS / desa)','Mata air, air hujan, atau lainnya']},
+  {k:'jarak', q:'Perkiraan jarak sumur ke tangki septik atau lubang kotoran terdekat (milik sendiri maupun tetangga)',
+   o:['Kurang dari 5 meter','5–9 meter','10–15 meter','Lebih dari 15 meter','Tidak tahu'], show:a=>a.sumber===0||a.sumber===1},
+  {k:'jamban', q:'Tempat buang air besar keluarga sehari-hari',
+   o:['Kloset leher angsa yang tersambung ke tangki septik','Kloset leher angsa yang dialirkan ke selokan, kolam, atau sungai','Jamban cemplung / cubluk','Menumpang di tetangga atau MCK umum','Sungai, kebun, atau tempat terbuka','Tidak tahu']},
+  {k:'lantai', q:'Jenis lantai sebagian besar rumah',
+   o:['Keramik / ubin','Semen / plester','Kayu / papan','Tanah']},
+  {k:'minum', q:'Air yang diminum keluarga sehari-hari biasanya',
+   o:['Dimasak sampai mendidih','Air isi ulang (galon) tanpa dimasak','Air kemasan bermerek','Disaring saja','Langsung diminum tanpa diolah']},
+  {k:'limbah', q:'Air bekas mencuci dan mandi dialirkan ke',
+   o:['Saluran tertutup / sumur resapan','Selokan / saluran terbuka','Halaman atau kebun','Tidak tahu']},
+  {k:'sampah', q:'Sampah rumah tangga biasanya',
+   o:['Diangkut petugas / bank sampah','Dipilah, sebagian dijadikan kompos','Dibakar','Dibuang ke sungai, kebun, atau lahan kosong']}
 ];
+function rumahTampil(a){ return RUMAH.filter(r=>!r.show||r.show(a||{})); }
+// Pemetaan ke 5 faktor risiko triase (tidak ditampilkan ke responden saat mengisi).
+function risikoRumah(a){
+  a=a||{}; const r=[];
+  if((a.sumber===0||a.sumber===1) && (a.jarak===0||a.jarak===1)) r.push(['septic','Jarak sumur ke tangki septik kurang dari 10 m']);
+  if(a.lantai===3) r.push(['lantai','Lantai rumah masih tanah']);
+  if([1,2,3,4].includes(a.jamban)) r.push(['jamban','Belum ada kloset leher angsa dengan tangki septik sendiri']);
+  if(a.minum===3||a.minum===4) r.push(['air','Air minum belum dimasak atau diolah']);
+  if(a.limbah===2||a.sampah===3) r.push(['nyamuk','Air limbah atau sampah dibuang ke tempat terbuka']);
+  return r;
+}
 
 const QUIZ_VER = 'v2-2026-11';
 /* Butir paralel: indeks yang sama di PRE dan POST mengukur konstruk (perilaku sanitasi) yang sama
@@ -716,34 +754,125 @@ const API = 'https://script.google.com/macros/s/AKfycbwDzov99_QbiII1hhPiMkyFueZk
 function apiSend(action,data){ if(!API) return; try{ fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action:action},data))}); }catch(e){} }
 async function apiGet(params){ const u=API+'?'+new URLSearchParams(params).toString(); const r=await fetch(u); return await r.json(); }
 async function apiPost(action,data){ const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action:action},data||{}))}); return await r.json(); }
-/* === Sesi petugas: token dari server, disimpan di sessionStorage (hilang saat tab ditutup) === */
+/* === Sesi petugas: reCAPTCHA + sandi + kode email; token di sessionStorage (hilang saat tab ditutup) === */
+const RECAPTCHA_SITE_KEY='6Lf6fzcuAAAAAIXwU1Kl7TT0YxKZkHrfB2he8f6h';
 const TOK_KEY='cantika_sesi';
-function getToken(){ try{ const t=JSON.parse(sessionStorage.getItem(TOK_KEY)||'null'); if(t && t.token && t.exp>Date.now()) return t.token; sessionStorage.removeItem(TOK_KEY); }catch(e){} return null; }
-function setToken(tok,ttl){ try{ sessionStorage.setItem(TOK_KEY,JSON.stringify({token:tok,exp:Date.now()+(ttl||7200)*1000})); }catch(e){} }
+const IDLE_MS=15*60*1000;
+let AUTH={}; // langkah login yang sedang berjalan (ch, tiket, email, user)
+function getToken(){ try{ const t=JSON.parse(sessionStorage.getItem(TOK_KEY)||'null'); if(t && t.token && Date.now()-t.last<IDLE_MS) return t.token; sessionStorage.removeItem(TOK_KEY); }catch(e){} return null; }
+function setToken(tok,user){ try{ sessionStorage.setItem(TOK_KEY,JSON.stringify({token:tok,user:user||'',last:Date.now()})); }catch(e){} }
+function sentuhSesi(){ try{ const t=JSON.parse(sessionStorage.getItem(TOK_KEY)||'null'); if(t&&t.token){ t.last=Date.now(); sessionStorage.setItem(TOK_KEY,JSON.stringify(t)); } }catch(e){} }
 function clearToken(){ try{ sessionStorage.removeItem(TOK_KEY); }catch(e){} }
-function sesiHabis(msg){ clearToken(); STATE.petugas=false; STATE.remote=null; go('petugas-login'); toast(msg||'Sesi berakhir, silakan masuk lagi'); }
-async function loginPetugas(){
-  const u=(document.getElementById('p-nip').value||'').trim();
-  const p=document.getElementById('p-pw').value||'';
-  const err=document.getElementById('p-err'), btn=document.getElementById('p-btn');
-  const show=m=>{ err.textContent=m; err.hidden=!m; };
-  if(!u||!p){ show('Isi NIP/username dan kata sandi.'); return; }
-  if(!API){ show('Server belum tersambung.'); return; }
-  btn.disabled=true; btn.textContent='Memeriksa…'; show('');
-  try{
-    const res=await apiPost('login',{user:u,pw:p});
-    if(res && res.ok && res.token){
-      setToken(res.token,res.ttl); STATE.petugas=true; STATE.remote=null; go('petugas-dashboard'); return;
-    }
-    show(res && res.msg ? res.msg : 'NIP/username atau kata sandi salah.');
-  }catch(e){ show('Tidak bisa menghubungi server. Coba lagi.'); }
-  btn.disabled=false; btn.textContent='Masuk';
+function sesiHabis(msg){ clearToken(); STATE.petugas=false; STATE.remote=null; AUTH={}; go('petugas-login'); toast(msg||'Sesi berakhir, silakan masuk lagi'); }
+['click','keydown','touchstart','scroll'].forEach(ev=>document.addEventListener(ev,()=>{ if(STATE.petugas) sentuhSesi(); },{passive:true}));
+setInterval(()=>{ if(STATE.petugas && !getToken()) sesiHabis('Sesi berakhir karena 15 menit tidak ada aktivitas.'); },30000);
+
+/* reCAPTCHA v2 ("Saya bukan robot") */
+let RC={ready:false,loading:false,wid:null};
+function muatCaptcha(){
+  if(RC.ready||RC.loading) return; RC.loading=true;
+  window.rcSiap=()=>{ RC.ready=true; RC.loading=false; pasangCaptcha(); };
+  const sc=document.createElement('script'); sc.src='https://www.google.com/recaptcha/api.js?onload=rcSiap&render=explicit&hl=id'; sc.async=true; sc.defer=true;
+  sc.onerror=()=>{ RC.loading=false; const el=document.getElementById('rc'); if(el) el.innerHTML='<p class="ferr">Verifikasi robot tidak bisa dimuat. Periksa koneksi internet lalu muat ulang halaman.</p>'; };
+  document.head.appendChild(sc);
 }
-async function logoutPetugas(){ const t=getToken(); clearToken(); STATE.petugas=false; STATE.remote=null; go('home'); if(t&&API){ try{ await apiPost('logout',{token:t}); }catch(e){} } }
+function pasangCaptcha(){
+  const el=document.getElementById('rc'); if(!el) return;
+  if(!RC.ready){ muatCaptcha(); return; }
+  if(el.dataset.on) return; el.dataset.on='1';
+  const gelap=window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  try{ RC.wid=grecaptcha.render(el,{sitekey:RECAPTCHA_SITE_KEY,theme:gelap?'dark':'light'}); }catch(e){ RC.wid=null; }
+}
+function captchaJawab(){ try{ return RC.wid!==null?grecaptcha.getResponse(RC.wid):''; }catch(e){ return ''; } }
+function captchaUlang(){ try{ if(RC.wid!==null) grecaptcha.reset(RC.wid); }catch(e){} }
+
+function kuatSandiUI(pw,user){
+  pw=String(pw||''); const u=String(user||'').trim().toLowerCase(); const low=pw.toLowerCase();
+  const der=(s)=>{ let b=1,up=1,dn=1; for(let i=1;i<s.length;i++){ const a=s.charCodeAt(i-1),c=s.charCodeAt(i); up=(c===a+1)?up+1:1; dn=(c===a-1)?dn+1:1; b=Math.max(b,up,dn);} return b; };
+  return [
+    ['Minimal 8 karakter', pw.length>=8],
+    ['Berisi huruf dan angka', /[A-Za-z]/.test(pw)&&/\d/.test(pw)],
+    ['Tidak memuat username', !(u.length>=3&&low.includes(u))],
+    ['Tanpa deret (1234/abcd) atau karakter berulang 4×', der(low)<4 && !/(.)\1{3,}/.test(pw)]
+  ];
+}
+function cekSandiBaru(idPw,idPw2,user){
+  clearErrs(); const p1=fval(idPw), p2=fval(idPw2);
+  const gagal=kuatSandiUI(p1,user).filter(x=>!x[1]);
+  if(gagal.length){ markErr(idPw,'Kata sandi belum memenuhi: '+gagal.map(x=>x[0].toLowerCase()).join(', ')+'.'); return null; }
+  if(p1!==p2){ markErr(idPw2,'Kedua kata sandi tidak sama.'); return null; }
+  return p1;
+}
+function sandiChecklist(idPw,user){ const el=document.getElementById(idPw+'-cek'); if(!el) return; el.innerHTML=kuatSandiUI(fval(idPw),user).map(x=>'<div style="font-size:11.5px;color:'+(x[1]?'var(--teal-700)':'var(--ink-faint)')+'">'+(x[1]?'✓':'○')+' '+x[0]+'</div>').join(''); }
+function lihatSandi(id,btn){ const e=document.getElementById(id); if(!e) return; e.type=e.type==='password'?'text':'password'; btn.textContent=e.type==='password'?'Lihat':'Sembunyikan'; }
+function pesan(id,m,ok){ const e=document.getElementById(id); if(!e) return; e.textContent=m||''; e.hidden=!m; e.style.color=ok?'var(--teal-700)':'#b3261e'; }
+function sibuk(id,on,label){ const b=document.getElementById(id); if(!b) return; b.disabled=on; if(label) b.textContent=on?'Memproses…':label; }
+
+async function loginPetugas(){
+  const u=fval('p-nip').trim(), p=fval('p-pw');
+  if(!u||!p){ pesan('p-err','Isi NIP/username dan kata sandi.'); return; }
+  const cap=captchaJawab(); if(!cap){ pesan('p-err','Centang "Saya bukan robot" dulu.'); return; }
+  sibuk('p-btn',true,'Masuk'); pesan('p-err','');
+  try{
+    const r=await apiPost('login',{user:u,pw:p,captcha:cap});
+    if(r&&r.ok&&r.langkah==='otp'){ AUTH={ch:r.ch,email:r.email,user:u,sampai:Date.now()+(r.detik||300)*1000}; go('petugas-otp'); return; }
+    pesan('p-err',(r&&r.msg)||'NIP/username atau kata sandi salah.');
+  }catch(e){ pesan('p-err','Tidak bisa menghubungi server. Coba lagi.'); }
+  captchaUlang(); sibuk('p-btn',false,'Masuk');
+}
+async function kirimOtp(){
+  const kode=fval('p-otp').replace(/\D/g,'');
+  if(kode.length!==6){ pesan('o-err','Masukkan 6 angka kode dari email.'); return; }
+  sibuk('o-btn',true,'Verifikasi'); pesan('o-err','');
+  try{
+    const r=await apiPost('otp',{ch:AUTH.ch,kode:kode});
+    if(r&&r.ok&&r.token){ setToken(r.token,r.user); STATE.petugas=true; STATE.remote=null; STATE.me={user:r.user,terakhir:r.terakhir}; AUTH={}; go('petugas-dashboard'); return; }
+    if(r&&r.ok&&r.langkah==='ganti'){ AUTH={tiket:r.tiket,user:AUTH.user,info:r.msg}; go('petugas-ganti'); return; }
+    if(r&&r.habis){ AUTH={}; go('petugas-login'); toast(r.msg); return; }
+    pesan('o-err',(r&&r.msg)||'Kode salah.');
+  }catch(e){ pesan('o-err','Tidak bisa menghubungi server. Coba lagi.'); }
+  sibuk('o-btn',false,'Verifikasi');
+}
+async function kirimGanti(){
+  const pw=cekSandiBaru('g-pw','g-pw2',AUTH.user); if(!pw) return;
+  sibuk('g-btn',true,'Simpan sandi baru'); pesan('g-err','');
+  try{
+    const r=await apiPost('ganti',{tiket:AUTH.tiket,pw1:pw,pw2:fval('g-pw2')});
+    if(r&&r.ok&&r.token){ setToken(r.token,r.user); STATE.petugas=true; STATE.remote=null; STATE.me={user:r.user}; AUTH={}; go('petugas-dashboard'); toast('Kata sandi baru tersimpan'); return; }
+    if(r&&r.habis){ AUTH={}; go('petugas-login'); toast(r.msg); return; }
+    pesan('g-err',(r&&r.msg)||'Gagal menyimpan.');
+  }catch(e){ pesan('g-err','Tidak bisa menghubungi server. Coba lagi.'); }
+  sibuk('g-btn',false,'Simpan sandi baru');
+}
+async function kirimLupa(){
+  const u=fval('f-user').trim(); if(!u){ pesan('f-err','Isi NIP/username.'); return; }
+  const cap=captchaJawab(); if(!cap){ pesan('f-err','Centang "Saya bukan robot" dulu.'); return; }
+  sibuk('f-btn',true,'Kirim kode reset'); pesan('f-err','');
+  try{
+    const r=await apiPost('lupa',{user:u,captcha:cap});
+    if(r&&r.ok){ AUTH={ch:r.ch,user:u,info:r.msg,sampai:Date.now()+600000}; go('petugas-reset'); return; }
+    pesan('f-err',(r&&r.msg)||'Gagal.');
+  }catch(e){ pesan('f-err','Tidak bisa menghubungi server. Coba lagi.'); }
+  captchaUlang(); sibuk('f-btn',false,'Kirim kode reset');
+}
+async function kirimReset(){
+  const kode=fval('r-otp').replace(/\D/g,''); if(kode.length!==6){ pesan('r-err','Masukkan 6 angka kode dari email.'); return; }
+  const pw=cekSandiBaru('r-pw','r-pw2',AUTH.user); if(!pw) return;
+  sibuk('r-btn',true,'Ganti kata sandi'); pesan('r-err','');
+  try{
+    const r=await apiPost('reset',{ch:AUTH.ch,kode:kode,pw1:pw,pw2:fval('r-pw2')});
+    if(r&&r.ok){ AUTH={}; go('petugas-login'); toast(r.msg||'Kata sandi diganti'); return; }
+    if(r&&r.habis){ AUTH={}; go('petugas-lupa'); toast(r.msg); return; }
+    pesan('r-err',(r&&r.msg)||'Gagal.');
+  }catch(e){ pesan('r-err','Tidak bisa menghubungi server. Coba lagi.'); }
+  sibuk('r-btn',false,'Ganti kata sandi');
+}
+function hitungMundur(){ const el=document.getElementById('o-timer'); if(!el||!AUTH.sampai) return; const s=Math.max(0,Math.round((AUTH.sampai-Date.now())/1000)); el.textContent=s>0?('Kode berlaku '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')):'Kode sudah kedaluwarsa. Ulangi masuk.'; if(s>0) setTimeout(hitungMundur,1000); }
+async function logoutPetugas(){ const t=getToken(); clearToken(); STATE.petugas=false; STATE.remote=null; STATE.me=null; go('home'); if(t&&API){ try{ await apiPost('logout',{token:t}); }catch(e){} } }
 async function loadPetugas(){
   const t=getToken(); if(!t){ sesiHabis(); return; }
   STATE.remoteLoading=true;
-  try{ const res=await apiPost('petugas',{token:t}); if(res && res.error==='auth'){ STATE.remoteLoading=false; sesiHabis(); return; } STATE.remote=res; }
+  try{ const res=await apiPost('petugas',{token:t}); if(res && res.error==='auth'){ STATE.remoteLoading=false; sesiHabis(); return; } STATE.remote=res; sentuhSesi(); }
   catch(e){ STATE.remote={error:true}; }
   STATE.remoteLoading=false; render();
 }
@@ -763,6 +892,79 @@ function esc(x){ return (''+x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>'
 function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),1900); }
 function code(pre){ return pre+'-2026-'+String(Math.floor(1000+Math.random()*8999)); }
 
+/* ---------- Persetujuan & validasi data (standar kualitas data) ---------- */
+const IC_VER='IC-v1-2026-11';
+const URLP=new URLSearchParams(location.search);
+const POS=(URLP.get('pos')||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,24);
+const GRUP=(URLP.get('grup')||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,24);
+// Awalan nomor seluler Indonesia (Telkomsel, Indosat, Tri, XL, Axis, Smartfren)
+const PREFIX_HP=['0811','0812','0813','0821','0822','0823','0851','0852','0853','0814','0815','0816','0855','0856','0857','0858','0895','0896','0897','0898','0899','0817','0818','0819','0859','0877','0878','0879','0831','0832','0833','0838','0881','0882','0883','0884','0885','0886','0887','0888','0889'];
+function normHP(v){ let s=String(v||'').replace(/[\s\-\.\(\)]/g,''); if(s.startsWith('+62')) s='0'+s.slice(3); else if(/^62\d/.test(s)) s='0'+s.slice(2); return s; }
+function deretTerpanjang(d){ let best=1,up=1,dn=1; for(let i=1;i<d.length;i++){ const a=+d[i-1],b=+d[i]; up=(b===a+1)?up+1:1; dn=(b===a-1)?dn+1:1; best=Math.max(best,up,dn); } return best; }
+function cekHP(v){
+  const s=normHP(v);
+  if(!s) return {err:'Nomor HP wajib diisi.'};
+  if(/\D/.test(s)) return {err:'Nomor HP hanya boleh berisi angka.'};
+  if(!/^08/.test(s)) return {err:'Nomor HP harus diawali 08 (atau +62).'};
+  if(s.length<10||s.length>13) return {err:'Nomor HP berisi '+s.length+' angka. Nomor HP Indonesia umumnya 10–13 angka, mohon periksa lagi.'};
+  const w=[], tail=s.slice(4);
+  if(!PREFIX_HP.includes(s.slice(0,4))) w.push('Awalan '+s.slice(0,4)+' tidak dikenal sebagai nomor seluler Indonesia.');
+  if(/(\d)\1{5,}/.test(s.slice(2))) w.push('Ada angka yang sama berulang 6 kali atau lebih.');
+  if(deretTerpanjang(s.slice(2))>=6) w.push('Ada deret angka berurutan (misalnya 123456).');
+  if(new Set(tail).size<=2) w.push('Nomor hanya tersusun dari satu atau dua angka yang sama.');
+  if(/^(\d{2,4})\1+\d{0,3}$/.test(tail)) w.push('Nomor berupa pola angka yang berulang.');
+  return {ok:true,val:s,warn:w};
+}
+const GELAR=new Set(['dr','drg','drh','dra','drs','ir','prof','h','hj','kh','ust','ustadz','ustadzah','ns','ners','bd','amd','amk','amkl','amkeb','amkep','spd','spdi','skm','skep','sked','sst','str','se','sh','st','ssi','sip','sos','ssos','sth','sag','shi','sei','sfarm','apt','mm','mkes','mpd','msi','mt','mh','mba','bsc','ba','phd','spog','spa']);
+function cekNama(v){
+  const s=String(v||'').replace(/\s+/g,' ').trim();
+  if(!s) return {err:'Nama wajib diisi.'};
+  if(/\d/.test(s)) return {err:'Nama tidak boleh berisi angka.'};
+  if(/[^A-Za-zÀ-ÖØ-öø-ÿ' ]/.test(s)) return {err:'Tulis nama saja, tanpa gelar dan tanpa tanda baca (titik, koma, garis miring, dan lainnya). Contoh: Siti Aminah'};
+  const huruf=s.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ]/g,'');
+  if(huruf.length<2) return {err:'Nama terlalu pendek.'};
+  if(s.length>60) return {err:'Nama terlalu panjang (maksimal 60 karakter).'};
+  if(!/[aiueoAIUEOyY]/.test(s)) return {err:'Nama tampaknya belum benar. Mohon periksa lagi.'};
+  const w=[], t=s.toLowerCase().split(' ');
+  const g=t.filter(x=>GELAR.has(x.replace(/'/g,'')));
+  if(g.length) w.push('Tampaknya ada gelar atau sebutan ('+g.join(', ')+'). Cukup tulis nama tanpa gelar.');
+  if(t.some(x=>x.replace(/'/g,'').length===1)) w.push('Ada huruf tunggal atau singkatan. Mohon tulis nama lengkap, bukan inisial.');
+  if(/(.)\1{2,}/i.test(huruf)) w.push('Ada huruf yang berulang tiga kali atau lebih berturut-turut.');
+  if(['test','tes','coba','asdf','qwerty','nama','anonim','xxx','abc','user','admin'].some(x=>t.includes(x))) w.push('Nama tampak seperti isian uji coba.');
+  const val=s.toLowerCase().replace(/(^| )([a-zà-öø-ÿ])/g,(m,a,b)=>a+b.toUpperCase());
+  return {ok:true,val,warn:w};
+}
+function cekAngka(v,lo,hi,label,satuan){
+  const s=String(v||'').trim();
+  if(!s) return {err:label+' wajib diisi.'};
+  if(!/^\d{1,3}$/.test(s)) return {err:label+' diisi angka saja (dalam '+satuan+').'};
+  const n=+s; if(n<lo||n>hi) return {err:label+' '+n+' '+satuan+' di luar rentang yang wajar ('+lo+'–'+hi+'). Mohon periksa lagi.'};
+  return {ok:true,val:n,warn:[]};
+}
+function cekPad(v){
+  const s=String(v||'').replace(/\s+/g,' ').trim();
+  if(s.length<2) return {err:'Padukuhan wajib diisi.'};
+  if(s.length>40||/[^A-Za-z0-9' \-]/.test(s)) return {err:'Tulis nama padukuhan saja (huruf/angka), tanpa tanda baca lain.'};
+  return {ok:true,val:s.replace(/(^| )([a-z])/g,(m,a,b)=>a+b.toUpperCase()),warn:[]};
+}
+function fval(id){ const e=document.getElementById(id); return e?e.value:''; }
+function clearErrs(){ document.querySelectorAll('.ferr').forEach(x=>x.remove()); document.querySelectorAll('.bad').forEach(x=>x.classList.remove('bad')); }
+function markErr(id,msg){ const e=document.getElementById(id); if(!e) return; e.classList.add('bad'); const d=document.createElement('div'); d.className='ferr'; d.textContent=msg; (e.closest('.field')||e.parentNode).appendChild(d); }
+function firstErrScroll(){ const b=document.querySelector('.bad'); if(b){ b.scrollIntoView({behavior:'smooth',block:'center'}); try{b.focus&&b.focus();}catch(e){} } }
+// Peringatan yang perlu dikonfirmasi ulang oleh pengisi (seperti formulir bank)
+function konfirmasiPeringatan(warns,onOk){
+  const old=document.getElementById('warnbox'); if(old) old.remove();
+  const box=document.createElement('div'); box.className='warnbox'; box.id='warnbox';
+  box.innerHTML='<div class="wb" role="dialog" aria-modal="true"><h3>Mohon periksa kembali</h3><ul>'+warns.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>'
+    +'<label class="cbox" style="margin:0 0 12px"><input type="checkbox" id="wb-ok"><span>Saya sudah memeriksa ulang dan data ini <b>benar</b>.</span></label>'
+    +'<button class="btn-primary teal" id="wb-go" disabled>Lanjutkan</button><button class="btn-ghost" id="wb-back" style="margin-top:8px">Perbaiki data</button></div>';
+  document.body.appendChild(box);
+  box.querySelector('#wb-ok').onchange=e=>{ box.querySelector('#wb-go').disabled=!e.target.checked; };
+  box.querySelector('#wb-back').onclick=()=>box.remove();
+  box.querySelector('#wb-go').onclick=()=>{ box.remove(); onOk(); };
+}
+function detikSejak(t){ return t?Math.round((Date.now()-t)/1000):''; }
+
 /* ---------- Render ---------- */
 function render(){
   // top bar chrome
@@ -776,6 +978,9 @@ function render(){
   v.className='view'+( ['home','edukasi','cek-status','petugas-dashboard'].includes(CUR)?' scroll':'');
   v.innerHTML = (SCREENS[CUR]||SCREENS.home)();
   bind();
+  if(document.getElementById('rc')) pasangCaptcha();
+  if(CUR==='petugas-otp') hitungMundur();
+  ['g-pw','r-pw'].forEach(i=>{ if(document.getElementById(i)) sandiChecklist(i,AUTH.user); });
 }
 function backrow(title,to){ return '<div class="backrow"><button class="back" onclick="go(\''+to+'\')">'+I.back+'</button><h2>'+title+'</h2></div>'; }
 
@@ -805,6 +1010,31 @@ home:()=>`
   </button>
 </div>`,
 
+/* ---- Skrining: persetujuan (PSP / informed consent) ---- */
+'sk-consent':()=>backrow('Persetujuan Skrining','home')+`
+<div class="pad">
+  <div class="consent">
+    <p>Sebelum mulai, mohon baca penjelasan berikut sampai selesai.</p>
+    <h4>Apa ini?</h4>
+    <p>Skrining CANTIKA dari Puskesmas Imogiri I untuk calon pengantin dan ibu hamil. Isinya identitas singkat, pertanyaan tentang kondisi rumah, dua kuesioner pengetahuan (sebelum dan sesudah membaca edukasi), dan bacaan edukasi. Waktu yang dibutuhkan sekitar 10–15 menit.</p>
+    <h4>Data yang dikumpulkan</h4>
+    <p>Nama, umur, nomor HP, kalurahan dan padukuhan, usia kehamilan (khusus ibu hamil), jawaban kondisi rumah, dan jawaban kuesioner.</p>
+    <h4>Untuk apa data dipakai</h4>
+    <ul><li>Tindak lanjut layanan kesehatan lingkungan: penentuan prioritas, kunjungan rumah (IKL), dan konsultasi.</li>
+    <li>Jika Anda menyetujui pilihan kedua di bawah, jawaban Anda juga dipakai untuk penelitian dan evaluasi program dalam bentuk <b>tanpa nama</b>.</li></ul>
+    <h4>Siapa yang dapat melihat</h4>
+    <p>Hanya petugas Puskesmas Imogiri I yang berwenang. Data tidak dijual dan tidak dibagikan kepada pihak lain. Hasil penelitian hanya disajikan dalam bentuk angka gabungan, tanpa nama atau nomor HP.</p>
+    <h4>Sukarela</h4>
+    <p>Keikutsertaan Anda <b>sukarela, bukan paksaan</b>. Anda boleh menolak atau berhenti kapan saja, dan pelayanan Anda di Puskesmas <b>tetap berjalan seperti biasa</b>. Anda juga berhak meminta data Anda diperbaiki atau dihapus melalui petugas kesehatan lingkungan Puskesmas Imogiri I.</p>
+    <h4>Manfaat dan risiko</h4>
+    <p>Anda mendapat gambaran kondisi rumah, bacaan edukasi, dan tindak lanjut dari petugas bila diperlukan. Tidak ada tindakan fisik, dan tidak ada biaya.</p>
+    <p style="color:var(--ink-soft)">Jika usia Anda di bawah 18 tahun, mohon mengisi didampingi orang tua atau wali.</p>
+  </div>
+  <label class="cbox"><input type="checkbox" id="ic-1" onchange="document.getElementById('ic-go').disabled=!this.checked"><span><b>Wajib.</b> Saya sudah membaca dan memahami penjelasan di atas, dan saya <b>bersedia secara sukarela</b> mengikuti skrining ini.</span></label>
+  <label class="cbox"><input type="checkbox" id="ic-2"><span><b>Pilihan.</b> Saya bersedia jawaban saya dipakai untuk penelitian dan evaluasi program Puskesmas dalam bentuk tanpa nama.<small>Boleh tidak dicentang. Layanan tetap Anda dapatkan.</small></span></label>
+</div>
+<div class="barbtn"><button class="btn-primary" id="ic-go" disabled onclick="setujuSkrining()">Setuju dan lanjut ${I.chev}</button><button class="btn-ghost" onclick="tolakSkrining()">Tidak setuju</button></div>`,
+
 /* ---- Skrining: identitas ---- */
 'sk-identitas':()=>{
   const b = SK.tipe==='bumil';
@@ -814,30 +1044,31 @@ home:()=>`
       <button aria-pressed="${SK.tipe==='catin'}" onclick="SK.tipe='catin';render()">Calon Pengantin<span class="s">Catin</span></button>
       <button aria-pressed="${b}" onclick="SK.tipe='bumil';render()">Ibu Hamil<span class="s">Bumil</span></button>
     </div>
-    <div class="field"><label>Nama lengkap</label><input id="f-nama" value="${esc(SK.nama||'')}" placeholder="Nama"></div>
+    <div class="field"><label for="f-nama">Nama lengkap (tanpa gelar)</label><input id="f-nama" autocomplete="name" maxlength="60" value="${esc(SK.nama||'')}" placeholder="Contoh: Siti Aminah"></div>
     <div class="field row">
-      <div class="field"><label>Umur</label><input id="f-umur" inputmode="numeric" value="${esc(SK.umur||'')}" placeholder="tahun"></div>
-      ${ b
-        ? `<div class="field"><label>Usia kehamilan</label><input id="f-uk" value="${esc(SK.uk||'')}" placeholder="minggu"></div>`
-        : `<div class="field"><label>No. HP</label><input id="f-hp" inputmode="tel" value="${esc(SK.hp||'')}" placeholder="08.."></div>` }
+      <div class="field"><label for="f-umur">Umur</label><input id="f-umur" inputmode="numeric" maxlength="3" value="${esc(SK.umur||'')}" placeholder="tahun"></div>
+      ${ b ? `<div class="field"><label for="f-uk">Usia kehamilan</label><input id="f-uk" inputmode="numeric" maxlength="2" value="${esc(SK.uk||'')}" placeholder="minggu"></div>` : '<div></div>' }
     </div>
     <div class="field row">
-      <div class="field"><label>Kalurahan</label><select id="f-desa">${DESA.map(d=>`<option ${SK.desa===d?'selected':''}>${d}</option>`).join('')}</select></div>
-      <div class="field"><label>Padukuhan</label><input id="f-pad" value="${esc(SK.pad||'')}" placeholder="Padukuhan"></div>
+      <div class="field"><label for="f-hp">No. HP</label><input id="f-hp" inputmode="tel" autocomplete="tel" maxlength="16" value="${esc(SK.hp||'')}" placeholder="08xxxxxxxxxx"></div>
+      <div class="field"><label for="f-hp2">Ulangi No. HP</label><input id="f-hp2" inputmode="tel" autocomplete="off" maxlength="16" value="${esc(SK.hp2||'')}" placeholder="ketik ulang"></div>
     </div>
-    ${ b ? `<div class="field"><label>No. HP</label><input id="f-hp" inputmode="tel" value="${esc(SK.hp||'')}" placeholder="08.."></div>`:''}
-    <label style="display:block;font-size:12.5px;font-weight:600;color:var(--ink-soft);margin:6px 0 9px">Kondisi rumah saat ini <span style="font-weight:400;color:var(--ink-faint)">— centang yang sesuai</span></label>
-    <div class="checks">
-      ${RISIKO.map(r=>`<label class="chk"><input type="checkbox" value="${r.k}" ${(SK.risiko||[]).includes(r.k)?'checked':''}><span class="tx">${r.t}<small>${r.s}</small></span></label>`).join('')}
+    <div class="field row">
+      <div class="field"><label for="f-desa">Kalurahan</label><select id="f-desa">${DESA.map(d=>`<option ${SK.desa===d?'selected':''}>${d}</option>`).join('')}</select></div>
+      <div class="field"><label for="f-pad">Padukuhan</label><input id="f-pad" maxlength="40" value="${esc(SK.pad||'')}" placeholder="Padukuhan"></div>
     </div>
-    <p class="hint">Kondisi rumah ikut menentukan hasil triase, bukan hanya nilai tes.</p>
+    <label style="display:block;font-size:12.5px;font-weight:600;color:var(--ink-soft);margin:10px 0 4px">Kondisi rumah saat ini</label>
+    <p class="hint" style="margin:0 2px 10px">Pilih yang paling sesuai dengan keadaan sebenarnya. Tidak ada jawaban benar atau salah di bagian ini.</p>
+    ${rumahTampil(SK.rumah).map(r=>`<div class="q rq" id="rq-${r.k}"><div class="qt">${r.q}</div>
+      ${r.o.map((o,oi)=>`<label class="opt" data-sel="${(SK.rumah||{})[r.k]===oi?1:0}"><input type="radio" name="rq-${r.k}" ${(SK.rumah||{})[r.k]===oi?'checked':''} onclick="pickRumah('${r.k}',${oi})"><span class="ot">${o}</span></label>`).join('')}
+    </div>`).join('')}
   </div>
   <div class="barbtn"><button class="btn-primary" onclick="saveIdentitas()">Mulai Pre-test ${I.chev}</button></div>`;
 },
 
-'sk-pretest':()=>skStepper(1)+quizScreen('pre'),
+'sk-pretest':()=>{ if(!SK||!SK.consent){ setTimeout(()=>go('home'),0); return ''; } if(SK.preDone){ setTimeout(()=>go(SK.postDone?'sk-hasil':'sk-surat'),0); return ''; } return skStepper(1)+quizScreen('pre'); },
 
-'sk-surat':()=>backrow('Surat Cinta dari Bayi','sk-pretest')+skStepper(2)+`
+'sk-surat':()=>'<div class="backrow"><h2>Surat Cinta dari Bayi</h2></div>'+skStepper(2)+`
 <div class="pad">
   <p class="surat-intro">"Untuk Ayah & Bunda, dari calon buah hati kita…"</p>
   <div class="surat-card">
@@ -868,7 +1099,7 @@ home:()=>`
 </div>
 <div class="barbtn"><button class="btn-primary teal" onclick="go('sk-posttest')">Lanjut: Post-test ${I.chev}</button></div>`,
 
-'sk-posttest':()=>skStepper(3)+quizScreen('post'),
+'sk-posttest':()=>{ if(!SK||!SK.preDone){ setTimeout(()=>go('home'),0); return ''; } if(SK.postDone){ setTimeout(()=>go('sk-hasil'),0); return ''; } return skStepper(3)+quizScreen('post'); },
 
 'sk-hasil':()=>{
   const r = SK.result;
@@ -892,11 +1123,7 @@ home:()=>`
     </div>
 
     <div class="panel"><h4>Dari mana hasil ini</h4>
-      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 8px">Hasil akhir mengikuti tingkat yang <b>paling tinggi</b> di antara pengetahuan dan kondisi rumah.</p>
-      <div style="font-size:12.5px;line-height:1.7">
-        • Pengetahuan: <b>${r.post}</b> → ${badge(r.triKnow)}<br>
-        • Faktor risiko rumah: <b>${r.riskCount}</b> faktor → ${badge(r.triRisk)}
-      </div>
+      <p style="font-size:12.5px;color:var(--ink-soft);margin:0">Hasil ini merangkum jawaban pengetahuan dan kondisi rumah Anda. Petugas akan memastikan kondisi rumah saat kunjungan.</p>
       ${r.riskList.length?`<div style="margin-top:10px;font-size:12px;color:var(--ink-soft)">Catatan rumah: ${r.riskList.map(esc).join('; ')}.</div>`:''}
     </div>
 
@@ -906,9 +1133,9 @@ home:()=>`
 
     <div class="panel"><h4>Arti warna triase</h4>
       <div class="legend">
-        <div class="lg"><span class="pz" style="background:var(--hijau)"></span><div><b>Hijau</b> — skor ≥ 80 dan tanpa faktor risiko.</div></div>
-        <div class="lg"><span class="pz" style="background:var(--kuning)"></span><div><b>Kuning</b> — skor 60–79 atau 1 faktor risiko. Dijadwalkan IKL.</div></div>
-        <div class="lg"><span class="pz" style="background:var(--merah)"></span><div><b>Merah</b> — skor &lt; 60 atau ≥ 2 faktor risiko. IKL & konseling diprioritaskan.</div></div>
+        <div class="lg"><span class="pz" style="background:var(--hijau)"></span><div><b>Hijau</b> — pertahankan kebiasaan baik; pemeriksaan rutin.</div></div>
+        <div class="lg"><span class="pz" style="background:var(--kuning)"></span><div><b>Kuning</b> — rumah dijadwalkan dicek petugas (IKL).</div></div>
+        <div class="lg"><span class="pz" style="background:var(--merah)"></span><div><b>Merah</b> — kunjungan rumah dan konseling diprioritaskan.</div></div>
       </div>
     </div>
 
@@ -934,8 +1161,8 @@ home:()=>`
     <div class="field"><label>Padukuhan</label><input id="l-pad" placeholder="Padukuhan"></div>
   </div>
   <div class="field"><label>Deskripsi singkat</label><textarea id="l-desk" rows="3" placeholder="Ceritakan kondisinya…"></textarea></div>
-  <div class="field"><label>No. HP (untuk dihubungi)</label><input id="l-hp" inputmode="tel" placeholder="08.."></div>
-  <div class="field"><label>Foto (opsional)</label><input type="file" accept="image/*"></div>
+  <div class="field"><label for="l-hp">No. HP (untuk dihubungi)</label><input id="l-hp" inputmode="tel" maxlength="16" placeholder="08xxxxxxxxxx"></div>
+  <label class="cbox"><input type="checkbox" id="l-ok"><span>Saya setuju data ini dipakai petugas Puskesmas Imogiri I untuk menindaklanjuti laporan. Data tidak dibagikan ke pihak lain.</span></label>
 </div>
 <div class="barbtn"><button class="btn-primary" onclick="kirimLapor()">Kirim Laporan ${I.chev}</button></div>`,
 
@@ -956,12 +1183,11 @@ home:()=>`
   <p style="color:var(--ink-soft);font-size:13.5px;margin:0 0 14px">Masukkan kode unik dari laporan atau hasil skrining Anda.</p>
   <div class="field"><label>Kode pelacakan</label><input id="c-kode" placeholder="Contoh: PBL-2026-0042" style="letter-spacing:.5px;text-transform:uppercase"></div>
   <button class="btn-primary teal" onclick="cariKode()">Lacak ${I.chev}</button>
-  <p class="hint" style="margin-top:12px">Contoh untuk dicoba: <b onclick="document.getElementById('c-kode').value='PBL-2026-0042'" style="color:var(--teal-700);cursor:pointer">PBL-2026-0042</b></p>
 </div>`,
 
 'cek-detail':()=>{
   const k = SK?.lookupKode;
-  const rec = (SK && SK.remoteLapor) ? {jenis:SK.remoteLapor.jenis,desa:SK.remoteLapor.desa,pad:SK.remoteLapor.pad,status:(SK.remoteLapor.status==='selesai'?'done':'proc'),tl:laporTL(SK.remoteLapor.status)} : (STORE.lapor[k] || SEED_LAPOR[k]);
+  const rec = (SK && SK.remoteLapor) ? {jenis:SK.remoteLapor.jenis,desa:SK.remoteLapor.desa,pad:SK.remoteLapor.pad,status:(SK.remoteLapor.status==='selesai'?'done':'proc'),tl:laporTL(SK.remoteLapor.status)} : STORE.lapor[k];
   if(!rec) return backrow('Detail Laporan','cek-status')+'<div class="pad"><div class="panel">Kode tidak ditemukan.</div></div>';
   const sp = rec.status==='done'?'<span class="status-pill sp-done">Selesai</span>':'<span class="status-pill sp-proc">PE sedang dilaksanakan</span>';
   return backrow('Detail Laporan','cek-status')+`
@@ -977,7 +1203,6 @@ home:()=>`
         <div class="node ${n[2]||''}"><div class="bullet">${n[2]==='done'?I.check:n[2]==='active'?'<span class="pulse"></span>':''}</div>
         <div><div class="tt">${esc(n[0])}</div><div class="ts">${esc(n[1])}</div></div></div>`).join('')}</div>
     </div>
-    <button class="btn-ghost" onclick="toast('Peta simulasi')">${I.map} &nbsp;Buka peta lokasi</button>
   </div>`;
 },
 
@@ -1016,14 +1241,15 @@ home:()=>`
 
 /* ---- Konsultasi langsung ---- */
 'konsultasi':()=>{
-  const k=(SK&&SK.konsul)?SK.konsul:{mode:'Tatap muka',hari:'Senin'};
+  SK=SK||{}; if(!SK.konsul) SK.konsul={mode:'Tatap muka',hari:'Senin'};
+  const k=SK.konsul;
   const kats=['Calon pengantin','Ibu hamil','Umum / Keluarga'];
   return backrow('Daftar Konsultasi','home')+`
   <div class="pad">
     <div class="note-sim">${I.heart}<span>Konsultasi tatap muka dengan sanitarian dijadwalkan <b>Senin &amp; Kamis</b>. Isi data lalu pilih hari untuk dapat nomor antrean.</span></div>
     <div class="field"><label>Kategori</label><select id="k-kat">${kats.map(c=>`<option ${k.kat===c?'selected':''}>${c}</option>`).join('')}</select></div>
-    <div class="field"><label>Nama lengkap</label><input id="k-nama" value="${esc(k.nama||'')}" placeholder="Nama"></div>
-    <div class="field row"><div class="field"><label>Umur</label><input id="k-umur" inputmode="numeric" value="${esc(k.umur||'')}" placeholder="tahun"></div><div class="field"><label>No. HP</label><input id="k-hp" inputmode="tel" value="${esc(k.hp||'')}" placeholder="08.."></div></div>
+    <div class="field"><label for="k-nama">Nama lengkap (tanpa gelar)</label><input id="k-nama" maxlength="60" value="${esc(k.nama||'')}" placeholder="Contoh: Siti Aminah"></div>
+    <div class="field row"><div class="field"><label>Umur</label><input id="k-umur" inputmode="numeric" value="${esc(k.umur||'')}" placeholder="tahun"></div><div class="field"><label>No. HP</label><input id="k-hp" inputmode="tel" value="${esc(k.hp||'')}" maxlength="16" placeholder="08xxxxxxxxxx"></div></div>
     <div class="field row"><div class="field"><label>Kalurahan</label><select id="k-desa">${DESA.map(d=>`<option ${k.desa===d?'selected':''}>${d}</option>`).join('')}</select></div><div class="field"><label>Padukuhan</label><input id="k-pad" value="${esc(k.pad||'')}" placeholder="Padukuhan"></div></div>
     <div class="field"><label>Masalah yang dihadapi</label><textarea id="k-masalah" rows="3" placeholder="Ceritakan singkat kondisinya…">${esc(k.masalah||'')}</textarea></div>
     <label style="display:block;font-size:12.5px;font-weight:600;color:var(--ink-soft);margin:4px 0 7px">Cara konsultasi</label>
@@ -1037,6 +1263,7 @@ home:()=>`
       <button aria-pressed="${k.hari==='Kamis'}" onclick="setK('hari','Kamis')">Kamis<span class="s">${hariDate('Kamis')}</span></button>
     </div>
     <p class="hint">Jam menyesuaikan jadwal petugas — konfirmasi dikirim lewat WhatsApp H-1.</p>
+    <label class="cbox"><input type="checkbox" id="k-ok"><span>Saya setuju data ini dipakai petugas Puskesmas Imogiri I untuk menjadwalkan dan menghubungi saya. Data tidak dibagikan ke pihak lain.</span></label>
   </div>
   <div class="barbtn"><button class="btn-primary" onclick="kirimKonsultasi()">Daftar Konsultasi ${I.chev}</button></div>`;
 },
@@ -1070,14 +1297,73 @@ home:()=>`
   <h2>Masuk Petugas</h2>
   <p class="sub">Dasbor sanitarian · Puskesmas Imogiri I</p>
   <form onsubmit="event.preventDefault();loginPetugas()" autocomplete="on" style="display:contents">
-  <div class="field"><label for="p-nip">NIP / Username</label><input id="p-nip" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="NIP"></div>
-  <div class="field"><label for="p-pw">Kata sandi</label><input id="p-pw" name="password" type="password" autocomplete="current-password" placeholder="Kata sandi"></div>
-  <p id="p-err" class="hint" role="alert" hidden style="color:#b3261e;font-size:12.5px;margin:0 2px 6px"></p>
-  <button id="p-btn" type="submit" class="btn-primary teal" style="margin-top:4px">Masuk</button>
+  <div class="field"><label for="p-nip">NIP / Username</label><input id="p-nip" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="40" placeholder="NIP / username"></div>
+  <div class="field"><label for="p-pw">Kata sandi</label><div style="position:relative"><input id="p-pw" name="password" type="password" autocomplete="current-password" maxlength="64" placeholder="Kata sandi" style="padding-right:96px"><button type="button" onclick="lihatSandi('p-pw',this)" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--teal-700);font-weight:700;font-size:12px">Lihat</button></div></div>
+  <div id="rc" style="margin:6px 0 12px;min-height:78px"></div>
+  <p id="p-err" class="hint" role="alert" hidden style="font-size:12.5px;margin:0 2px 8px"></p>
+  <button id="p-btn" type="submit" class="btn-primary teal">Masuk</button>
   </form>
+  <button class="btn-ghost" onclick="AUTH={};go('petugas-lupa')">Lupa kata sandi?</button>
   <button class="btn-ghost" onclick="go('home')">Kembali</button>
-  <p class="hint" style="text-align:center;margin-top:14px">Khusus petugas kesehatan lingkungan Puskesmas Imogiri I.</p>
+  <p class="hint" style="text-align:center;margin-top:14px">Khusus petugas Puskesmas Imogiri I. Setelah sandi benar, kode verifikasi dikirim ke email petugas.</p>
 </div>`,
+
+'petugas-otp':()=>{ if(!AUTH.ch){ setTimeout(()=>go('petugas-login'),0); return ''; } return `
+<div class="login-wrap">
+  <img class="login-logo" src="${IMG.logoFull}" alt="Cantika">
+  <h2>Verifikasi Email</h2>
+  <p class="sub">Kode 6 angka sudah dikirim ke <b>${esc(AUTH.email||'email petugas')}</b>. Periksa juga folder Spam.</p>
+  <form onsubmit="event.preventDefault();kirimOtp()" style="display:contents">
+  <div class="field"><label for="p-otp">Kode verifikasi</label><input id="p-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" style="letter-spacing:8px;font-size:20px;text-align:center"></div>
+  <p id="o-timer" class="hint" style="text-align:center;margin:0 0 8px"></p>
+  <p id="o-err" class="hint" role="alert" hidden style="font-size:12.5px;margin:0 2px 8px"></p>
+  <button id="o-btn" type="submit" class="btn-primary teal">Verifikasi</button>
+  </form>
+  <button class="btn-ghost" onclick="AUTH={};go('petugas-login')">Tidak menerima kode? Ulangi masuk</button>
+  <p class="hint" style="text-align:center;margin-top:14px">Jangan berikan kode ini kepada siapa pun.</p>
+</div>`; },
+
+'petugas-ganti':()=>{ if(!AUTH.tiket){ setTimeout(()=>go('petugas-login'),0); return ''; } return `
+<div class="login-wrap">
+  <img class="login-logo" src="${IMG.logoFull}" alt="Cantika">
+  <h2>Ganti Kata Sandi</h2>
+  <p class="sub">${esc(AUTH.info||'Kata sandi Anda wajib diganti.')}</p>
+  <form onsubmit="event.preventDefault();kirimGanti()" style="display:contents">
+  <div class="field"><label for="g-pw">Kata sandi baru</label><input id="g-pw" type="password" autocomplete="new-password" maxlength="64" oninput="sandiChecklist('g-pw','${esc(AUTH.user||'')}')"><div id="g-pw-cek" style="margin-top:6px"></div></div>
+  <div class="field"><label for="g-pw2">Ulangi kata sandi baru</label><input id="g-pw2" type="password" autocomplete="new-password" maxlength="64"></div>
+  <p id="g-err" class="hint" role="alert" hidden style="font-size:12.5px;margin:0 2px 8px"></p>
+  <button id="g-btn" type="submit" class="btn-primary teal">Simpan sandi baru</button>
+  </form>
+</div>`; },
+
+'petugas-lupa':()=>`
+<div class="login-wrap">
+  <img class="login-logo" src="${IMG.logoFull}" alt="Cantika">
+  <h2>Lupa Kata Sandi</h2>
+  <p class="sub">Masukkan NIP/username. Kode reset dikirim ke email petugas yang terdaftar.</p>
+  <form onsubmit="event.preventDefault();kirimLupa()" style="display:contents">
+  <div class="field"><label for="f-user">NIP / Username</label><input id="f-user" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="40"></div>
+  <div id="rc" style="margin:6px 0 12px;min-height:78px"></div>
+  <p id="f-err" class="hint" role="alert" hidden style="font-size:12.5px;margin:0 2px 8px"></p>
+  <button id="f-btn" type="submit" class="btn-primary teal">Kirim kode reset</button>
+  </form>
+  <button class="btn-ghost" onclick="go('petugas-login')">Kembali ke halaman masuk</button>
+</div>`,
+
+'petugas-reset':()=>{ if(!AUTH.ch){ setTimeout(()=>go('petugas-lupa'),0); return ''; } return `
+<div class="login-wrap">
+  <img class="login-logo" src="${IMG.logoFull}" alt="Cantika">
+  <h2>Atur Ulang Kata Sandi</h2>
+  <p class="sub">${esc(AUTH.info||'')} Kode berlaku 10 menit.</p>
+  <form onsubmit="event.preventDefault();kirimReset()" style="display:contents">
+  <div class="field"><label for="r-otp">Kode dari email</label><input id="r-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" style="letter-spacing:8px;font-size:20px;text-align:center"></div>
+  <div class="field"><label for="r-pw">Kata sandi baru</label><input id="r-pw" type="password" autocomplete="new-password" maxlength="64" oninput="sandiChecklist('r-pw','${esc(AUTH.user||'')}')"><div id="r-pw-cek" style="margin-top:6px"></div></div>
+  <div class="field"><label for="r-pw2">Ulangi kata sandi baru</label><input id="r-pw2" type="password" autocomplete="new-password" maxlength="64"></div>
+  <p id="r-err" class="hint" role="alert" hidden style="font-size:12.5px;margin:0 2px 8px"></p>
+  <button id="r-btn" type="submit" class="btn-primary teal">Ganti kata sandi</button>
+  </form>
+  <button class="btn-ghost" onclick="AUTH={};go('petugas-login')">Batal</button>
+</div>`; },
 
 'petugas-dashboard':()=>{
   if(!STATE.petugas || (API && !getToken())){ STATE.petugas=false; setTimeout(()=>go('petugas-login'),0); return ''; }
@@ -1090,7 +1376,7 @@ home:()=>`
   const cnt={m:0,k:0,h:0}; all.forEach(p=>cnt[p.tri]++);
   const konsul = useRemote ? (STATE.remote.konsultasi||[]) : [...STORE.konsultasi,...SEED_KONSUL];
   const tabs=`<div class="ptabs"><button aria-pressed="${STATE.pview!=='konsul'}" onclick="STATE.pview='triase';render()">Antrean Triase</button><button aria-pressed="${STATE.pview==='konsul'}" onclick="STATE.pview='konsul';render()">Jadwal Konsultasi</button></div>`;
-  const header=`<div class="petugas-top"><div class="r"><div><h2>Dasbor Sanitarian</h2><p>Puskesmas Imogiri I${useRemote?'':' · data simulasi'}</p></div><button class="logout" onclick="logoutPetugas()">Keluar</button></div></div>`;
+  const header=`<div class="petugas-top"><div class="r"><div><h2>Dasbor Sanitarian</h2><p>Puskesmas Imogiri I${useRemote?'':' · data simulasi'}${STATE.me&&STATE.me.user?' · '+esc(STATE.me.user):''}${STATE.me&&STATE.me.terakhir?' · masuk terakhir '+esc(STATE.me.terakhir):''}</p></div><button class="logout" onclick="logoutPetugas()">Keluar</button></div></div>`;
   if(API && STATE.remote===null){ return header+'<div class="pad"><p class="hint" style="margin-top:22px;text-align:center">Memuat data dari server…</p></div>'; }
   if(API && STATE.remote && STATE.remote.error){ return header+'<div class="pad"><p class="hint" style="margin-top:22px;text-align:center">Gagal memuat data dari server.</p><button class="btn-ghost" onclick="STATE.remote=null;render()">Coba lagi</button></div>'; }
   if(STATE.pview==='konsul'){
@@ -1149,11 +1435,13 @@ function skStepper(step){
 }
 function quizScreen(which){
   const title = which==='pre'?'Pre-test':'Post-test';
-  const back = which==='pre'?'sk-identitas':'sk-surat';
   const ans = SK[which]||{};
-  return backrow(title+' · Perilaku Sanitasi & Stunting', back)+`
+  if(which==='pre' && !SK.tPre) SK.tPre=Date.now();
+  if(which==='post' && !SK.tPost) SK.tPost=Date.now();
+  const head = which==='pre' ? backrow(title+' · Perilaku Sanitasi & Stunting','sk-identitas') : '<div class="backrow"><h2>'+title+' · Perilaku Sanitasi & Stunting</h2></div>';
+  return head+`
   <div class="pad">
-    <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 14px">${which==='pre'?'Jawab sejujurnya dulu, nanti dibandingkan setelah membaca edukasi.':'Jawab lagi — lihat perubahan pengetahuan Anda.'}</p>
+    <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 14px">${which==='pre'?'Jawab sesuai yang Anda ketahui saat ini, tanpa bertanya atau mencari jawaban. Jawaban tidak bisa diubah setelah dikirim.':'Soal berikut berbeda dari sebelumnya. Jawab sesuai yang Anda ketahui sekarang, tanpa membuka kembali bacaan edukasi.'}</p>
     ${QZ(which).map((q,qi)=>`
       <div class="q"><div class="qn">PERTANYAAN ${qi+1}/${QZ(which).length}</div><div class="qt">${q.q}</div>
       ${q.o.map((o,oi)=>`<label class="opt" data-sel="${ans[qi]===oi?1:0}"><input type="radio" name="${which}-${qi}" value="${oi}" ${ans[qi]===oi?'checked':''} onclick="pick('${which}',${qi},${oi})"><span class="ot">${o}</span></label>`).join('')}
@@ -1164,27 +1452,53 @@ function quizScreen(which){
 function badge(t){ const m={h:['Hijau','var(--hijau)'],k:['Kuning','var(--gold-ink)'],m:['Merah','var(--merah)']}; return `<span style="color:${m[t][1]};font-weight:700">${m[t][0]}</span>`; }
 
 /* ---------- Aksi skrining ---------- */
-function startSkrining(){ SK={tipe:'catin',risiko:[],pre:{},post:{}}; go('sk-identitas'); }
-function pick(which,qi,oi){ (SK[which]=SK[which]||{})[qi]=oi;
+function startSkrining(){ SK={tipe:'catin',risiko:[],rumah:{},pre:{},post:{}}; go('sk-consent'); }
+function setujuSkrining(){
+  if(!document.getElementById('ic-1').checked){ toast('Centang persetujuan wajib dulu'); return; }
+  SK.consent={versi:IC_VER, layanan:true, riset:document.getElementById('ic-2').checked, waktu:new Date().toISOString()};
+  go('sk-identitas');
+}
+function tolakSkrining(){ SK=null; go('home'); toast('Tidak apa-apa. Anda tetap bisa memakai layanan lain.'); }
+function syncIdentitas(){
+  if(!SK) return; const g=id=>{const e=document.getElementById(id);return e?e.value:undefined;};
+  ['nama','umur','hp','hp2','pad','uk'].forEach(k=>{ const v=g('f-'+k); if(v!==undefined) SK[k]=v; });
+  const d=document.getElementById('f-desa'); if(d) SK.desa=d.value;
+}
+function pickRumah(k,oi){ syncIdentitas(); SK.rumah=SK.rumah||{}; SK.rumah[k]=oi; if(k==='sumber'&&!(oi===0||oi===1)) delete SK.rumah.jarak; const y=window.scrollY, v=document.getElementById('view'), vy=v.scrollTop; render(); window.scrollTo(0,y); v.scrollTop=vy; }
+function pick(which,qi,oi){ if((which==='pre'&&SK.preDone)||(which==='post'&&SK.postDone)) return; (SK[which]=SK[which]||{})[qi]=oi;
   document.querySelectorAll(`.q`).forEach(()=>{});
   // update selected styling tanpa full render
-  const q = document.querySelectorAll('.q')[qi];
+  const q = document.querySelectorAll('.q:not(.rq)')[qi];
   if(q) q.querySelectorAll('.opt').forEach((el,i)=>el.setAttribute('data-sel', i===oi?1:0));
 }
-function saveIdentitas(){
-  const g=id=>{const e=document.getElementById(id);return e?e.value.trim():'';};
-  SK.nama=g('f-nama'); SK.umur=g('f-umur'); SK.hp=g('f-hp'); SK.pad=g('f-pad');
-  SK.desa=(document.getElementById('f-desa')||{}).value||DESA[0];
-  if(SK.tipe==='bumil') SK.uk=g('f-uk');
-  SK.risiko=[...document.querySelectorAll('.chk input:checked')].map(c=>c.value);
-  if(!SK.nama){ toast('Isi nama dulu ya'); return; }
+function saveIdentitas(force){
+  if(!SK||!SK.consent){ go('sk-consent'); return; }
+  syncIdentitas(); clearErrs();
+  const bumil=SK.tipe==='bumil', warns=[]; let bad=false;
+  const take=(id,res)=>{ if(res.err){ markErr(id,res.err); bad=true; return null; } (res.warn||[]).forEach(w=>warns.push(w)); return res.val; };
+  const nama=take('f-nama',cekNama(SK.nama));
+  const umur=take('f-umur',cekAngka(SK.umur,12,70,'Umur','tahun'));
+  const uk = bumil ? take('f-uk',cekAngka(SK.uk,1,42,'Usia kehamilan','minggu')) : '';
+  const hp=take('f-hp',cekHP(SK.hp));
+  if(hp && normHP(SK.hp2)!==hp){ markErr('f-hp2','Nomor HP yang diketik ulang tidak sama. Mohon periksa lagi.'); bad=true; }
+  const pad=take('f-pad',cekPad(SK.pad));
+  const belum=rumahTampil(SK.rumah).filter(r=>!Number.isInteger((SK.rumah||{})[r.k]));
+  belum.forEach(r=>{ const el=document.getElementById('rq-'+r.k); if(el){ el.classList.add('bad'); const d=document.createElement('div'); d.className='ferr'; d.textContent='Pilih salah satu.'; el.appendChild(d);} });
+  if(belum.length) bad=true;
+  if(bad){ toast('Masih ada data yang perlu diperbaiki'); firstErrScroll(); return; }
+  if(umur!==null && umur<18) warns.push('Umur di bawah 18 tahun: mohon pastikan pengisian didampingi orang tua atau wali.');
+  if(warns.length && !force){ konfirmasiPeringatan(warns,()=>saveIdentitas(true)); return; }
+  SK.nama=nama; SK.umur=String(umur); SK.uk=bumil?String(uk):''; SK.hp=hp; SK.hp2=hp; SK.pad=pad;
+  SK.desa=SK.desa||DESA[0]; SK.peringatanData=warns.length?warns.join(' | '):'';
+  const rk=risikoRumah(SK.rumah); SK.risiko=rk.map(x=>x[0]); SK.risikoTeks=rk.map(x=>x[1]);
   go('sk-pretest');
 }
 function scoreQuiz(which){ const Q=QZ(which); let c=0; Q.forEach((q,i)=>{ if((SK[which]||{})[i]===q.a) c++; }); return Math.round(c/Q.length*100); }
 function finishQuiz(which){
   const ans=SK[which]||{};
   if(Object.keys(ans).length<QZ(which).length){ toast('Masih ada pertanyaan kosong'); return; }
-  if(which==='pre'){ go('sk-surat'); return; }
+  if(which==='pre'){ SK.preDone=true; SK.durPre=detikSejak(SK.tPre); go('sk-surat'); return; }
+  SK.postDone=true; SK.durPost=detikSejak(SK.tPost);
   computeResult(); go('sk-hasil');
 }
 function triFromScore(s){ return s>=80?'h':s>=60?'k':'m'; }
@@ -1192,7 +1506,7 @@ function triFromRisk(n){ return n===0?'h':n===1?'k':'m'; }
 function worse(a,b){ const r={m:0,k:1,h:2}; return r[a]<r[b]?a:b; }
 function computeResult(){
   const pre=scoreQuiz('pre'), post=scoreQuiz('post');
-  const riskList=(SK.risiko||[]).map(k=>RISIKO.find(r=>r.k===k).t);
+  const riskList=SK.risikoTeks||[];
   const triKnow=triFromScore(post), triRisk=triFromRisk(SK.risiko.length);
   const tri=worse(triKnow,triRisk);
   const recs=[];
@@ -1205,24 +1519,37 @@ function computeResult(){
   const kode=code('CNT');
   SK.result={pre,post,delta:post-pre,tri,triKnow,triRisk,riskCount:SK.risiko.length,riskList,recs,kode};
   STORE.skrining.unshift({nama:SK.nama,tipe:SK.tipe,uk:SK.uk,desa:SK.desa,result:SK.result,kode}); save();
-  apiSend('skrining',{kode:kode,nama:SK.nama,tipe:SK.tipe,uk:SK.uk||'',umur:SK.umur||'',hp:SK.hp||'',desa:SK.desa,pad:SK.pad||'',pre:pre,post:post,triase:tri,riskCount:SK.risiko.length,riskList:riskList});
+  const jw=w=>QZ(w).map((q,i)=>SK[w][i]).join(','), bn=w=>QZ(w).map((q,i)=>SK[w][i]===q.a?1:0).join(',');
+  const rumahTeks=rumahTampil(SK.rumah).map(r=>r.k+'='+r.o[SK.rumah[r.k]]).join('; ');
+  SK.payload={kode:kode,nama:SK.nama,tipe:SK.tipe,uk:SK.uk||'',umur:SK.umur||'',hp:SK.hp||'',desa:SK.desa,pad:SK.pad||'',pre:pre,post:post,triase:tri,riskCount:SK.risiko.length,riskList:riskList,
+    versi:QUIZ_VER, ic:SK.consent.versi, setujuRiset:SK.consent.riset?'YA':'TIDAK', waktuSetuju:SK.consent.waktu,
+    jawabanPre:jw('pre'), jawabanPost:jw('post'), benarPre:bn('pre'), benarPost:bn('post'), durasiPre:SK.durPre, durasiPost:SK.durPost,
+    kondisiRumah:rumahTeks, kodeRumah:JSON.stringify(SK.rumah), pos:POS, grup:GRUP, catatanData:SK.peringatanData||''};
+  apiSend('skrining',SK.payload);
 }
 function simpanWA(){
   const r=SK.result;
   const txt=`CANTIKA — Hasil Skrining\nNama: ${SK.nama}\nTriase: ${r.tri==='h'?'HIJAU':r.tri==='k'?'KUNING':'MERAH'}\nNilai: ${r.pre} → ${r.post}\nKode: ${r.kode}`;
-  copyText(txt); toast('Ringkasan disalin (simulasi WA)');
+  copyText(txt); toast('Ringkasan disalin. Tempel di WhatsApp Anda.');
 }
 
 /* ---------- Lapor ---------- */
-function kirimLapor(){
+function kirimLapor(force){
   const g=id=>{const e=document.getElementById(id);return e?e.value.trim():'';};
+  clearErrs(); let bad=false; const warns=[];
+  const hpR=cekHP(g('l-hp')); if(hpR.err){ markErr('l-hp',hpR.err); bad=true; } else warns.push(...hpR.warn);
+  const padR=cekPad(g('l-pad')); if(padR.err){ markErr('l-pad',padR.err); bad=true; }
+  if(g('l-desk').length<10){ markErr('l-desk','Ceritakan kondisinya minimal satu kalimat.'); bad=true; }
+  if(!document.getElementById('l-ok').checked){ markErr('l-ok','Centang persetujuan dulu.'); bad=true; }
+  if(bad){ toast('Masih ada data yang perlu diperbaiki'); firstErrScroll(); return; }
+  if(warns.length && !force){ konfirmasiPeringatan(warns,()=>kirimLapor(true)); return; }
   const jenis=(document.getElementById('l-jenis')||{}).value||'Laporan';
   const desa=(document.getElementById('l-desa')||{}).value||DESA[0];
   const k=code('PBL');
   SK=SK||{}; SK.laporKode=k; SK.lookupKode=k;
   STORE.lapor[k]={jenis,desa,pad:g('l-pad'),status:'proc',
     tl:[['Laporan diterima','Baru saja','done'],['Diverifikasi petugas','Menunggu',''],['Dijadwalkan PE/IKL','Menunggu',''],['Hasil & rekomendasi','Menunggu','']]};
-  apiSend('lapor',{kode:k,jenis:jenis,desa:desa,pad:g('l-pad'),deskripsi:g('l-desk'),hp:g('l-hp')});
+  apiSend('lapor',{kode:k,jenis:jenis,desa:desa,pad:padR.val,deskripsi:g('l-desk'),hp:hpR.val,persetujuan:'YA '+new Date().toISOString(),pos:POS});
   save(); go('lapor-sukses');
 }
 function cariKode(){
@@ -1244,7 +1571,7 @@ function cariKode(){
 }
 function cariKodeLokal(k){
   SK=SK||{}; SK.remoteLapor=null;
-  if(STORE.lapor[k]||SEED_LAPOR[k]){ SK.lookupKode=k; go('cek-detail'); return; }
+  if(STORE.lapor[k]){ SK.lookupKode=k; go('cek-detail'); return; }
   const sk=STORE.skrining.find(s=>s.kode===k);
   if(sk){ toast('Kode skrining — triase '+triLabel(sk.result.tri)); return; }
   toast('Kode tidak ditemukan');
@@ -1259,22 +1586,32 @@ function nextDate(dow){ const d=new Date(); let add=(dow-d.getDay()+7)%7; if(add
 function hariDate(h){ const d=nextDate(h==='Senin'?1:4); return d.getDate()+' '+BLN[d.getMonth()]+' '+d.getFullYear(); }
 function openKonsultasi(){ SK=SK||{}; SK.konsul=SK.konsul||{mode:'Tatap muka',hari:'Senin'}; go('konsultasi'); }
 function konsulFromSkrining(){ const r=SK.result; SK.konsul={mode:'Tatap muka',hari:'Senin',kat:(SK.tipe==='bumil'?'Ibu hamil':'Calon pengantin'),nama:SK.nama,umur:SK.umur,hp:SK.hp,desa:SK.desa,pad:SK.pad,masalah:'Tindak lanjut skrining — triase '+(r.tri==='h'?'Hijau':r.tri==='k'?'Kuning':'Merah')+(r.riskList.length?'; '+r.riskList.join('; '):'')}; go('konsultasi'); }
-function setK(key,val){ SK.konsul[key]=val; render(); }
-function kirimKonsultasi(){
+function setK(key,val){ const g=id=>{const e=document.getElementById(id);return e?e.value:undefined;}; const k=SK.konsul;
+  [['nama','k-nama'],['umur','k-umur'],['hp','k-hp'],['pad','k-pad'],['masalah','k-masalah'],['kat','k-kat'],['desa','k-desa']].forEach(([f,id])=>{ const v=g(id); if(v!==undefined) k[f]=v; });
+  const ok=document.getElementById('k-ok'); k.ok=ok&&ok.checked; k[key]=val; render(); const o2=document.getElementById('k-ok'); if(o2&&k.ok) o2.checked=true; }
+function kirimKonsultasi(force){
   const g=id=>{const e=document.getElementById(id);return e?e.value.trim():'';};
   const k=SK.konsul;
   k.kat=(document.getElementById('k-kat')||{}).value||k.kat||'Umum / Keluarga';
   k.nama=g('k-nama'); k.umur=g('k-umur'); k.hp=g('k-hp'); k.pad=g('k-pad');
   k.desa=(document.getElementById('k-desa')||{}).value||DESA[0];
   k.masalah=g('k-masalah');
-  if(!k.nama){ toast('Isi nama dulu ya'); return; }
-  const existing=[...STORE.konsultasi,...SEED_KONSUL].filter(x=>x.hari===k.hari).length;
+  clearErrs(); let bad=false; const warns=[];
+  const nR=cekNama(k.nama); if(nR.err){ markErr('k-nama',nR.err); bad=true; } else warns.push(...nR.warn);
+  const uR=cekAngka(k.umur,1,100,'Umur','tahun'); if(uR.err){ markErr('k-umur',uR.err); bad=true; }
+  const hR=cekHP(k.hp); if(hR.err){ markErr('k-hp',hR.err); bad=true; } else warns.push(...hR.warn);
+  const pR=cekPad(k.pad); if(pR.err){ markErr('k-pad',pR.err); bad=true; }
+  if(!document.getElementById('k-ok').checked){ markErr('k-ok','Centang persetujuan dulu.'); bad=true; }
+  if(bad){ toast('Masih ada data yang perlu diperbaiki'); firstErrScroll(); return; }
+  if(warns.length && !force){ konfirmasiPeringatan(warns,()=>kirimKonsultasi(true)); return; }
+  k.nama=nR.val; k.hp=hR.val; k.pad=pR.val; k.umur=String(uR.val);
+  const existing=STORE.konsultasi.filter(x=>x.hari===k.hari).length;
   const rec={nama:k.nama,kategori:k.kat,desa:k.desa,pad:k.pad,mode:k.mode,hari:k.hari,masalah:k.masalah,antrean:existing+1,kode:code('KSL'),tanggal:hariDate(k.hari),baru:true};
   STORE.konsultasi.unshift(rec); save();
-  apiSend('konsultasi',{kode:rec.kode,nama:rec.nama,kategori:rec.kategori,umur:k.umur||'',hp:k.hp||'',desa:rec.desa,pad:rec.pad||'',masalah:rec.masalah,mode:rec.mode,hari:rec.hari,antrean:rec.antrean});
+  apiSend('konsultasi',{kode:rec.kode,nama:rec.nama,kategori:rec.kategori,umur:k.umur||'',hp:k.hp||'',desa:rec.desa,pad:rec.pad||'',masalah:rec.masalah,mode:rec.mode,hari:rec.hari,antrean:rec.antrean,persetujuan:'YA '+new Date().toISOString(),pos:POS});
   SK.konsulDone=rec; go('konsultasi-sukses');
 }
-function simpanKonsulWA(){ const k=SK.konsulDone; copyText('CANTIKA — Jadwal Konsultasi\nNama: '+k.nama+'\nHari: '+k.hari+', '+k.tanggal+'\nAntrean: #'+k.antrean+'\nCara: '+k.mode+'\nKode: '+k.kode); toast('Ringkasan disalin (simulasi WA)'); }
+function simpanKonsulWA(){ const k=SK.konsulDone; copyText('CANTIKA — Jadwal Konsultasi\nNama: '+k.nama+'\nHari: '+k.hari+', '+k.tanggal+'\nAntrean: #'+k.antrean+'\nCara: '+k.mode+'\nKode: '+k.kode); toast('Ringkasan disalin. Tempel di WhatsApp Anda.'); }
 
 /* ---------- util ---------- */
 function copyText(t){ try{ navigator.clipboard.writeText(t).then(()=>toast('Disalin'),()=>toast('Tersalin')); }catch(e){ toast('Tersalin'); } }
