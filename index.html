@@ -943,7 +943,8 @@ function cekAngka(v,lo,hi,label,satuan){
 }
 function cekPad(v){
   const s=String(v||'').replace(/\s+/g,' ').trim();
-  if(s.length<2) return {err:'Padukuhan wajib diisi.'};
+  if(!s) return {err:'Padukuhan wajib diisi.'};
+  if(s.replace(/[^A-Za-z]/g,'').length<3||!/[aiueoAIUEO]/.test(s)) return {err:'Tulis nama padukuhan dengan benar (minimal 3 huruf).'};
   if(s.length>40||/[^A-Za-z0-9' \-]/.test(s)) return {err:'Tulis nama padukuhan saja (huruf/angka), tanpa tanda baca lain.'};
   return {ok:true,val:s.replace(/(^| )([a-z])/g,(m,a,b)=>a+b.toUpperCase()),warn:[]};
 }
@@ -952,10 +953,14 @@ function clearErrs(){ document.querySelectorAll('.ferr').forEach(x=>x.remove());
 function markErr(id,msg){ const e=document.getElementById(id); if(!e) return; e.classList.add('bad'); const d=document.createElement('div'); d.className='ferr'; d.textContent=msg; (e.closest('.field')||e.parentNode).appendChild(d); }
 function firstErrScroll(){ const b=document.querySelector('.bad'); if(b){ b.scrollIntoView({behavior:'smooth',block:'center'}); try{b.focus&&b.focus();}catch(e){} } }
 // Peringatan yang perlu dikonfirmasi ulang oleh pengisi (seperti formulir bank)
-function konfirmasiPeringatan(warns,onOk){
+function konfirmasiPeringatan(warns,onOk,ringkasan){
   const old=document.getElementById('warnbox'); if(old) old.remove();
   const box=document.createElement('div'); box.className='warnbox'; box.id='warnbox';
-  box.innerHTML='<div class="wb" role="dialog" aria-modal="true"><h3>Mohon periksa kembali</h3><ul>'+warns.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>'
+  const rk=(ringkasan||[]).map(([k,v])=>'<div style="display:flex;gap:10px;font-size:13px;padding:5px 0;border-bottom:1px solid var(--line)"><span style="flex:0 0 108px;color:var(--ink-soft)">'+esc(k)+'</span><b style="word-break:break-word">'+esc(v)+'</b></div>').join('');
+  box.innerHTML='<div class="wb" role="dialog" aria-modal="true"><h3>'+(ringkasan?'Pastikan data Anda sudah benar':'Mohon periksa kembali')+'</h3>'
+    +(rk?'<div style="margin:0 0 10px">'+rk+'</div>':'')
+    +(warns.length?'<ul style="color:#b3261e">'+warns.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>':'')
+    +(ringkasan?'<p style="font-size:12px;color:var(--ink-soft);margin:0 0 10px">Padukuhan dan nomor HP dipakai petugas untuk menghubungi dan mengunjungi rumah Anda. Data yang salah membuat tindak lanjut tidak sampai.</p>':'')
     +'<label class="cbox" style="margin:0 0 12px"><input type="checkbox" id="wb-ok"><span>Saya sudah memeriksa ulang dan data ini <b>benar</b>.</span></label>'
     +'<button class="btn-primary teal" id="wb-go" disabled>Lanjutkan</button><button class="btn-ghost" id="wb-back" style="margin-top:8px">Perbaiki data</button></div>';
   document.body.appendChild(box);
@@ -1487,7 +1492,10 @@ function saveIdentitas(force){
   if(belum.length) bad=true;
   if(bad){ toast('Masih ada data yang perlu diperbaiki'); firstErrScroll(); return; }
   if(umur!==null && umur<18) warns.push('Umur di bawah 18 tahun: mohon pastikan pengisian didampingi orang tua atau wali.');
-  if(warns.length && !force){ konfirmasiPeringatan(warns,()=>saveIdentitas(true)); return; }
+  if(!force){
+    const ring=[['Nama',nama],['Umur',umur+' tahun']].concat(bumil?[['Usia kehamilan',uk+' minggu']]:[]).concat([['No. HP',hp],['Kalurahan',SK.desa||DESA[0]],['Padukuhan',pad]]);
+    konfirmasiPeringatan(warns,()=>saveIdentitas(true),ring); return;
+  }
   SK.nama=nama; SK.umur=String(umur); SK.uk=bumil?String(uk):''; SK.hp=hp; SK.hp2=hp; SK.pad=pad;
   SK.desa=SK.desa||DESA[0]; SK.peringatanData=warns.length?warns.join(' | '):'';
   const rk=risikoRumah(SK.rumah); SK.risiko=rk.map(x=>x[0]); SK.risikoTeks=rk.map(x=>x[1]);

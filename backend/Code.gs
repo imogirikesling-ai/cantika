@@ -10,6 +10,12 @@
     4. Sandi lemah wajib diganti setelah verifikasi. Lupa sandi = kode reset lewat email.
     5. Sesi berakhir setelah 15 menit tidak aktif, maksimal 2 jam. 5x salah sandi = username dikunci 15 menit.
 
+    PERINGATAN TRIASE MERAH
+    Setiap skrining dengan triase merah langsung dikirim email ke petugas kesling (otomatis, saat data masuk).
+    Alamat tujuan: Script Properties EMAIL_PERINGATAN (boleh beberapa, pisahkan koma); jika kosong dipakai
+    kolom Email akun "kesling" di tab Petugas. Status pengiriman tercatat di kolom NotifEmail tab Skrining.
+    Uji: jalankan fungsi ujiNotifMerah() dari editor (mengirim email contoh, tidak menulis data).
+
     TAB "Petugas": Username | SandiBaru | Aktif | Hash | Salt | TerakhirLogin | Keterangan | Email | StatusSandi
     - Akun baru / reset oleh admin: isi Username, Email, dan SandiBaru (min. 8 karakter, ada huruf & angka).
     - Aktif = TIDAK untuk menonaktifkan akun.
@@ -34,7 +40,7 @@ function cache(){ return CacheService.getScriptCache(); }
 const TABS = {
   Skrining:   ['Waktu','Kode','Nama','Tipe','UsiaKehamilan','Umur','HP','Kalurahan','Padukuhan','SkorPre','SkorPost','Triase','JmlRisiko','CatatanRisiko','Status',
                'Versi','VersiPersetujuan','SetujuRiset','WaktuSetuju','JawabanPre','JawabanPost','BenarPre','BenarPost','DurasiPreDetik','DurasiPostDetik',
-               'KondisiRumah','KodeRumah','Pos','Grup','CatatanData'],
+               'KondisiRumah','KodeRumah','Pos','Grup','CatatanData','NotifEmail'],
   Lapor:      ['Waktu','Kode','Jenis','Kalurahan','Padukuhan','Deskripsi','HP','Status','Persetujuan','Pos'],
   Konsultasi: ['Waktu','Kode','Nama','Kategori','Umur','HP','Kalurahan','Padukuhan','Masalah','Mode','Hari','Antrean','Status','Persetujuan','Pos'],
   Petugas:    ['Username','SandiBaru','Aktif','Hash','Salt','TerakhirLogin','Keterangan','Email','StatusSandi']
@@ -69,7 +75,52 @@ function tambahBaris(name, obj){
     const sh = sheet(name);
     const head = pastikanKolom(sh, TABS[name]);
     sh.appendRow(head.map(function(h){ return Object.prototype.hasOwnProperty.call(obj,h) ? obj[h] : ''; }));
+    return { sh:sh, row:sh.getLastRow(), head:head };
   } finally { lock.releaseLock(); }
+}
+
+/* ================= Peringatan triase merah ================= */
+
+function emailPeringatan(){
+  const p = String(props().getProperty('EMAIL_PERINGATAN') || '').split(',').map(function(x){ return x.trim(); }).filter(emailValid);
+  if (p.length) return p;
+  const P = bacaPetugas(); const r = cariAkun(P, 'kesling');
+  return (r && emailValid(r.Email)) ? [String(r.Email).trim()] : [];
+}
+
+function escH(t){ return String(t==null?'':t).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+
+function kirimPeringatanMerah(d){
+  const tujuan = emailPeringatan();
+  if (!tujuan.length) return 'gagal: alamat email peringatan belum diatur';
+  const tipe = d.tipe === 'bumil' ? 'Ibu hamil' + (d.uk ? ' (' + d.uk + ' minggu)' : '') : 'Calon pengantin';
+  const risiko = (d.riskList || []).length ? d.riskList.join('; ') : 'Tidak ada faktor risiko rumah (merah karena skor pengetahuan)';
+  const baris = [
+    ['Kode', d.kode], ['Nama', d.nama], ['Kategori', tipe], ['Umur', d.umur ? d.umur + ' tahun' : '-'],
+    ['No. HP', hpBersih(d.hp)], ['Alamat', 'Padukuhan ' + (d.pad||'-') + ', Kalurahan ' + (d.desa||'-')],
+    ['Skor pre / post', (d.pre||0) + ' / ' + (d.post||0)], ['Faktor risiko rumah', risiko],
+    ['Waktu', Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd/MM/yyyy HH:mm') + ' WIB']
+  ];
+  const url = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/edit';
+  MailApp.sendEmail({
+    to: tujuan.join(','), name: 'CANTIKA Puskesmas Imogiri I',
+    subject: '[CANTIKA] Triase MERAH: ' + (d.nama||'-') + ' (' + (d.pad||'-') + ', ' + (d.desa||'-') + ')',
+    body: 'Ada hasil skrining dengan triase MERAH yang perlu diprioritaskan (kunjungan rumah/IKL dan konseling).\n\n'
+      + baris.map(function(b){ return b[0] + ': ' + b[1]; }).join('\n') + '\n\nBuka data: ' + url
+      + '\n\nEmail ini berisi data pribadi warga. Jangan diteruskan ke pihak lain.',
+    htmlBody: '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a271e">'
+      + '<p style="background:#fbe6e5;color:#7c2b2b;padding:10px 12px;border-radius:8px;margin:0 0 12px"><b>Triase MERAH</b>: perlu diprioritaskan untuk kunjungan rumah (IKL) dan konseling.</p>'
+      + '<table style="border-collapse:collapse;font-size:14px">' + baris.map(function(b){ return '<tr><td style="padding:4px 14px 4px 0;color:#566b60;vertical-align:top">' + escH(b[0]) + '</td><td style="padding:4px 0"><b>' + escH(b[1]) + '</b></td></tr>'; }).join('') + '</table>'
+      + '<p style="margin:14px 0"><a href="' + url + '">Buka CANTIKA DATABASE</a></p>'
+      + '<p style="color:#8ba093;font-size:12px">Email ini berisi data pribadi warga. Jangan diteruskan ke pihak lain.</p></div>'
+  });
+  return 'terkirim ' + stempel() + ' ke ' + tujuan.join(', ');
+}
+
+// Uji dari editor: mengirim email contoh (data fiktif, tidak menulis ke spreadsheet).
+function ujiNotifMerah(){
+  const hasil = kirimPeringatanMerah({ kode:'UJI-0000', nama:'UJI SISTEM (bukan data warga)', tipe:'catin', umur:'25', hp:'081200000000', desa:'Imogiri', pad:'Contoh', pre:30, post:40, riskList:['Contoh faktor risiko'] });
+  Logger.log(hasil);
 }
 
 /* ================= Akun petugas ================= */
@@ -323,8 +374,8 @@ function doPost(e){
         const s = cekSesi(d.token); if (!s) return json({ error:'auth' });
         const out = dataPetugas(); out.me = { user:s.user }; return json(out);
       }
-      case 'skrining':
-        tambahBaris('Skrining', {
+      case 'skrining': {
+        const ins = tambahBaris('Skrining', {
           Waktu:new Date(), Kode:teks(d.kode), Nama:teks(d.nama), Tipe:teks(d.tipe), UsiaKehamilan:angka(d.uk), Umur:angka(d.umur), HP:teks(hpBersih(d.hp)),
           Kalurahan:teks(d.desa), Padukuhan:teks(d.pad), SkorPre:angka(d.pre), SkorPost:angka(d.post), Triase:teks(d.triase), JmlRisiko:angka(d.riskCount),
           CatatanRisiko:teks((d.riskList||[]).join('; ')), Status:'baru',
@@ -333,7 +384,13 @@ function doPost(e){
           DurasiPreDetik:angka(d.durasiPre), DurasiPostDetik:angka(d.durasiPost), KondisiRumah:teks(d.kondisiRumah), KodeRumah:teks(d.kodeRumah),
           Pos:teks(d.pos), Grup:teks(d.grup), CatatanData:teks(d.catatanData)
         });
+        if (String(d.triase) === 'm'){
+          let status;
+          try { status = kirimPeringatanMerah(d); } catch (err) { status = 'gagal: ' + String(err).slice(0,200); }
+          const c = ins.head.indexOf('NotifEmail'); if (c >= 0) ins.sh.getRange(ins.row, c+1).setValue(status);
+        }
         break;
+      }
       case 'lapor':
         tambahBaris('Lapor', { Waktu:new Date(), Kode:teks(d.kode), Jenis:teks(d.jenis), Kalurahan:teks(d.desa), Padukuhan:teks(d.pad), Deskripsi:teks(d.deskripsi),
           HP:teks(hpBersih(d.hp)), Status:'diterima', Persetujuan:teks(d.persetujuan), Pos:teks(d.pos) });
