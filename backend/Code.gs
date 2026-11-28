@@ -10,6 +10,12 @@
     4. Sandi lemah wajib diganti setelah verifikasi. Lupa sandi = kode reset lewat email.
     5. Sesi berakhir setelah 15 menit tidak aktif, maksimal 2 jam. 5x salah sandi = username dikunci 15 menit.
 
+    PERLINDUNGAN DATA PRIBADI
+    Nama, nomor HP, dan alamat warga TIDAK disimpan di CANTIKA DATABASE. Data itu disimpan di spreadsheet
+    terpisah "CANTIKA IDENTITAS (RAHASIA)" (dibuat otomatis, ID di Script Properties IDENTITAS_ID),
+    dihubungkan lewat kolom Kode. CANTIKA DATABASE berisi data penelitian tanpa nama (pseudonim).
+    Setiap login, gagal login, ganti/reset sandi, dan pembukaan dasbor tercatat di tab LogAkses.
+
     PERINGATAN TRIASE MERAH
     Setiap skrining dengan triase merah langsung dikirim email ke petugas kesling (otomatis, saat data masuk).
     Alamat tujuan: Script Properties EMAIL_PERINGATAN (boleh beberapa, pisahkan koma); jika kosong dipakai
@@ -40,9 +46,9 @@ function cache(){ return CacheService.getScriptCache(); }
 const TABS = {
   Skrining:   ['Waktu','Kode','Nama','Tipe','UsiaKehamilan','Umur','HP','Kalurahan','Padukuhan','SkorPre','SkorPost','Triase','JmlRisiko','CatatanRisiko','Status',
                'Versi','VersiPersetujuan','SetujuRiset','WaktuSetuju','JawabanPre','JawabanPost','BenarPre','BenarPost','DurasiPreDetik','DurasiPostDetik',
-               'KondisiRumah','KodeRumah','Pos','Grup','CatatanData','NotifEmail'],
-  Lapor:      ['Waktu','Kode','Jenis','Kalurahan','Padukuhan','Deskripsi','HP','Status','Persetujuan','Pos'],
-  Konsultasi: ['Waktu','Kode','Nama','Kategori','Umur','HP','Kalurahan','Padukuhan','Masalah','Mode','Hari','Antrean','Status','Persetujuan','Pos'],
+               'KondisiRumah','KodeRumah','Pos','Grup','CatatanData','NotifEmail','Identitas'],
+  Lapor:      ['Waktu','Kode','Jenis','Kalurahan','Padukuhan','Deskripsi','HP','Status','Persetujuan','Pos','Identitas'],
+  Konsultasi: ['Waktu','Kode','Nama','Kategori','Umur','HP','Kalurahan','Padukuhan','Masalah','Mode','Hari','Antrean','Status','Persetujuan','Pos','Identitas'],
   Petugas:    ['Username','SandiBaru','Aktif','Hash','Salt','TerakhirLogin','Keterangan','Email','StatusSandi']
 };
 
@@ -79,6 +85,61 @@ function tambahBaris(name, obj){
   } finally { lock.releaseLock(); }
 }
 
+/* ================= Penyimpanan identitas terpisah ================= */
+
+const TABS_ID = {
+  Identitas: ['Waktu','Kode','Sumber','Nama','HP','Kalurahan','Padukuhan','RT','Alamat'],
+  LogAkses:  ['Waktu','Pengguna','Aksi','Keterangan']
+};
+function identitasSS(){
+  let id = props().getProperty('IDENTITAS_ID'), s = null;
+  if (id){ try{ s = SpreadsheetApp.openById(id); }catch(e){ s = null; } }
+  if (!s){
+    s = SpreadsheetApp.create('CANTIKA IDENTITAS (RAHASIA) - jangan dibagikan');
+    props().setProperty('IDENTITAS_ID', s.getId());
+    const def = s.getSheets()[0]; def.setName('Identitas');
+  }
+  return s;
+}
+function sheetId(name){
+  const s = identitasSS(); let sh = s.getSheetByName(name);
+  if (!sh) sh = s.insertSheet(name);
+  pastikanKolom(sh, TABS_ID[name]);
+  return sh;
+}
+function simpanIdentitas(o){
+  const sh = sheetId('Identitas'); const head = pastikanKolom(sh, TABS_ID.Identitas);
+  sh.appendRow(head.map(function(h){ return Object.prototype.hasOwnProperty.call(o,h) ? o[h] : ''; }));
+}
+function bacaIdentitas(){
+  const id = props().getProperty('IDENTITAS_ID'); if (!id) return {};
+  let s; try{ s = SpreadsheetApp.openById(id); }catch(e){ return {}; }
+  const m = {}; rows(s,'Identitas').forEach(function(r){ m[String(r.Kode).toUpperCase()] = r; }); return m;
+}
+function catatAkses(user, aksi, ket){
+  try{ const sh = sheetId('LogAkses'); sh.appendRow([new Date(), teks(user||'-'), teks(aksi), teks(ket||'')]); }catch(e){}
+}
+// Sekali jalan dari editor: memindahkan nama/HP baris lama ke CANTIKA IDENTITAS lalu mengosongkannya di CANTIKA DATABASE.
+function pindahkanIdentitasLama(){
+  const s = ss(); const sudah = bacaIdentitas(); let pindah = 0;
+  [['Skrining',['Nama','HP']],['Konsultasi',['Nama','HP']],['Lapor',['HP']]].forEach(function(t){
+    const sh = sheet(t[0]); const head = pastikanKolom(sh, TABS[t[0]]); const n = sh.getLastRow(); if (n < 2) return;
+    const v = sh.getRange(2,1,n-1,head.length).getValues();
+    v.forEach(function(r,i){
+      const o = {}; head.forEach(function(h,j){ o[h]=r[j]; });
+      const ada = t[1].some(function(k){ return String(o[k]||'') !== ''; });
+      if (!ada) return;
+      const kode = String(o.Kode||'').toUpperCase();
+      if (!sudah[kode]) simpanIdentitas({ Waktu:o.Waktu, Kode:teks(o.Kode), Sumber:t[0], Nama:teks(o.Nama), HP:teks(hpBersih(o.HP)), Kalurahan:teks(o.Kalurahan), Padukuhan:teks(o.Padukuhan) });
+      t[1].forEach(function(k){ const c = head.indexOf(k); if (c>=0) sh.getRange(i+2, c+1).setValue(''); });
+      const ci = head.indexOf('Identitas'); if (ci>=0) sh.getRange(i+2, ci+1).setValue('terpisah');
+      pindah++;
+    });
+  });
+  catatAkses('admin','pindahkan identitas lama', pindah + ' baris');
+  Logger.log('Dipindahkan: ' + pindah + ' baris. File identitas: ' + identitasSS().getUrl());
+}
+
 /* ================= Peringatan triase merah ================= */
 
 function emailPeringatan(){
@@ -88,6 +149,7 @@ function emailPeringatan(){
   return (r && emailValid(r.Email)) ? [String(r.Email).trim()] : [];
 }
 
+function alamatLengkap(d){ return [d.alamat, d.rt ? 'RT ' + d.rt : '', 'Padukuhan ' + (d.pad||'-'), 'Kalurahan ' + (d.desa||'-'), 'Imogiri, Bantul'].filter(function(x){ return x; }).join(', '); }
 function escH(t){ return String(t==null?'':t).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 
 function kirimPeringatanMerah(d){
@@ -97,7 +159,7 @@ function kirimPeringatanMerah(d){
   const risiko = (d.riskList || []).length ? d.riskList.join('; ') : 'Tidak ada faktor risiko rumah (merah karena skor pengetahuan)';
   const baris = [
     ['Kode', d.kode], ['Nama', d.nama], ['Kategori', tipe], ['Umur', d.umur ? d.umur + ' tahun' : '-'],
-    ['No. HP', hpBersih(d.hp)], ['Alamat', 'Padukuhan ' + (d.pad||'-') + ', Kalurahan ' + (d.desa||'-')],
+    ['No. HP', hpBersih(d.hp)], ['Alamat', alamatLengkap(d)],
     ['Skor pre / post', (d.pre||0) + ' / ' + (d.post||0)], ['Faktor risiko rumah', risiko],
     ['Waktu', Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd/MM/yyyy HH:mm') + ' WIB']
   ];
@@ -251,6 +313,7 @@ function login(d){
   const cocok = r && aktif(r) && r.Hash && r.Salt && samaPersis(hashSandi(String(d.pw||''), String(r.Salt)), String(r.Hash));
   if (!cocok){
     cache().put(kg, String(gagal + 1), KUNCI_DETIK);
+    catatAkses(user, 'gagal login', 'percobaan ke-' + (gagal + 1));
     return { ok:false, msg:'NIP/username atau kata sandi salah.', ulangCaptcha:true };
   }
   cache().remove(kg);
@@ -286,6 +349,7 @@ function verifikasiOtp(d){
   }
   const terakhir = r.TerakhirLogin ? Utilities.formatDate(new Date(r.TerakhirLogin), 'Asia/Jakarta', 'dd/MM/yyyy HH:mm') : '';
   tulisSel(P, r._row, 'TerakhirLogin', new Date());
+  catatAkses(r.Username, 'login berhasil', '');
   return { ok:true, token:buatSesi(r.Username), idle:SESI_IDLE, user:r.Username, terakhir:terakhir };
 }
 
@@ -305,6 +369,7 @@ function gantiSandi(d){
   if (!aktif(r)) return { ok:false, msg:'Akun tidak aktif.', habis:true };
   const s = setelSandi(P, r, String(d.pw1||'')); if (!s.ok) return s;
   cache().remove('ganti_' + d.tiket);
+  catatAkses(r.Username, 'ganti sandi wajib', '');
   tulisSel(P, r._row, 'TerakhirLogin', new Date());
   return { ok:true, token:buatSesi(r.Username), idle:SESI_IDLE, user:r.Username };
 }
@@ -334,6 +399,7 @@ function resetSandi(d){
   if (!aktif(r)) return { ok:false, msg:'Akun tidak aktif.', habis:true };
   const s = setelSandi(P, r, String(d.pw1||''));
   if (!s.ok) return { ok:false, msg:s.msg + ' Minta kode baru lalu ulangi.', habis:true };
+  catatAkses(r.Username, 'reset sandi lewat email', '');
   return { ok:true, msg:'Kata sandi berhasil diganti. Silakan masuk dengan kata sandi baru.' };
 }
 
@@ -342,10 +408,15 @@ function logout(d){ if (d.token) cache().remove('sesi_' + d.token); return { ok:
 /* ================= Data ================= */
 
 function dataPetugas(){
-  const s = ss();
+  const s = ss(); const idm = bacaIdentitas();
+  const ambil = function(r){ const k = String(r.Kode||'').toUpperCase(); return idm[k] || {}; };
   const triase = rows(s,'Skrining').map(function(r){
+    const i = ambil(r);
     return {
-      nm: r.Nama,
+      kode: r.Kode,
+      nm: i.Nama || r.Nama || '(tanpa nama)',
+      hp: String(i.HP || r.HP || ''),
+      alamat: [i.Alamat, i.RT ? 'RT ' + i.RT : '', i.Padukuhan || r.Padukuhan ? 'Pdk. ' + (i.Padukuhan || r.Padukuhan) : ''].filter(function(x){ return x; }).join(', '),
       tipe: (r.Tipe==='bumil'?'Ibu hamil':'Calon pengantin') + (r.UsiaKehamilan? ' · '+r.UsiaKehamilan+' mgg':''),
       desa: r.Kalurahan,
       pre: Number(r.SkorPre)||0,
@@ -355,7 +426,8 @@ function dataPetugas(){
     };
   });
   const konsultasi = rows(s,'Konsultasi').map(function(r){
-    return { nama:r.Nama, kategori:r.Kategori, desa:r.Kalurahan, mode:r.Mode, hari:r.Hari, antrean:r.Antrean, masalah:r.Masalah };
+    const i = ambil(r);
+    return { nama:i.Nama || r.Nama || '(tanpa nama)', hp:String(i.HP || r.HP || ''), kategori:r.Kategori, desa:r.Kalurahan, mode:r.Mode, hari:r.Hari, antrean:r.Antrean, masalah:r.Masalah };
   });
   return { triase:triase, konsultasi:konsultasi };
 }
@@ -372,11 +444,14 @@ function doPost(e){
       case 'logout':  return json(logout(d));
       case 'petugas': {
         const s = cekSesi(d.token); if (!s) return json({ error:'auth' });
-        const out = dataPetugas(); out.me = { user:s.user }; return json(out);
+        const out = dataPetugas(); out.me = { user:s.user };
+        catatAkses(s.user, 'buka dasbor', out.triase.length + ' skrining, ' + out.konsultasi.length + ' konsultasi');
+        return json(out);
       }
       case 'skrining': {
+        simpanIdentitas({ Waktu:new Date(), Kode:teks(d.kode), Sumber:'Skrining', Nama:teks(d.nama), HP:teks(hpBersih(d.hp)), Kalurahan:teks(d.desa), Padukuhan:teks(d.pad), RT:teks(d.rt), Alamat:teks(d.alamat) });
         const ins = tambahBaris('Skrining', {
-          Waktu:new Date(), Kode:teks(d.kode), Nama:teks(d.nama), Tipe:teks(d.tipe), UsiaKehamilan:angka(d.uk), Umur:angka(d.umur), HP:teks(hpBersih(d.hp)),
+          Waktu:new Date(), Kode:teks(d.kode), Tipe:teks(d.tipe), UsiaKehamilan:angka(d.uk), Umur:angka(d.umur), Identitas:'terpisah',
           Kalurahan:teks(d.desa), Padukuhan:teks(d.pad), SkorPre:angka(d.pre), SkorPost:angka(d.post), Triase:teks(d.triase), JmlRisiko:angka(d.riskCount),
           CatatanRisiko:teks((d.riskList||[]).join('; ')), Status:'baru',
           Versi:teks(d.versi), VersiPersetujuan:teks(d.ic), SetujuRiset:teks(d.setujuRiset), WaktuSetuju:teks(d.waktuSetuju),
@@ -392,13 +467,15 @@ function doPost(e){
         break;
       }
       case 'lapor':
+        simpanIdentitas({ Waktu:new Date(), Kode:teks(d.kode), Sumber:'Lapor', HP:teks(hpBersih(d.hp)), Kalurahan:teks(d.desa), Padukuhan:teks(d.pad), Alamat:teks(d.alamat) });
         tambahBaris('Lapor', { Waktu:new Date(), Kode:teks(d.kode), Jenis:teks(d.jenis), Kalurahan:teks(d.desa), Padukuhan:teks(d.pad), Deskripsi:teks(d.deskripsi),
-          HP:teks(hpBersih(d.hp)), Status:'diterima', Persetujuan:teks(d.persetujuan), Pos:teks(d.pos) });
+          Status:'diterima', Persetujuan:teks(d.persetujuan), Pos:teks(d.pos), Identitas:'terpisah' });
         break;
       case 'konsultasi':
-        tambahBaris('Konsultasi', { Waktu:new Date(), Kode:teks(d.kode), Nama:teks(d.nama), Kategori:teks(d.kategori), Umur:angka(d.umur), HP:teks(hpBersih(d.hp)),
+        simpanIdentitas({ Waktu:new Date(), Kode:teks(d.kode), Sumber:'Konsultasi', Nama:teks(d.nama), HP:teks(hpBersih(d.hp)), Kalurahan:teks(d.desa), Padukuhan:teks(d.pad) });
+        tambahBaris('Konsultasi', { Waktu:new Date(), Kode:teks(d.kode), Kategori:teks(d.kategori), Umur:angka(d.umur),
           Kalurahan:teks(d.desa), Padukuhan:teks(d.pad), Masalah:teks(d.masalah), Mode:teks(d.mode), Hari:teks(d.hari), Antrean:angka(d.antrean), Status:'terdaftar',
-          Persetujuan:teks(d.persetujuan), Pos:teks(d.pos) });
+          Persetujuan:teks(d.persetujuan), Pos:teks(d.pos), Identitas:'terpisah' });
         break;
       default: return json({ ok:false, error:'aksi tidak dikenal' });
     }
@@ -446,7 +523,7 @@ function json(o){ return ContentService.createTextOutput(JSON.stringify(o)).setM
 
 // Sekali jalan oleh admin dari editor: memicu layar izin Google (kirim email & cek reCAPTCHA) dan menyiapkan kolom.
 function izinkanLayanan(){
-  setup();
+  setup(); sheetId('Identitas'); sheetId('LogAkses');
   UrlFetchApp.fetch('https://www.google.com/recaptcha/api/siteverify', { method:'post', payload:{ secret:'x', response:'x' }, muteHttpExceptions:true });
   Logger.log('Kuota email tersisa hari ini: ' + MailApp.getRemainingDailyQuota());
 }

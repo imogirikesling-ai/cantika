@@ -893,7 +893,7 @@ function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.
 function code(pre){ return pre+'-2026-'+String(Math.floor(1000+Math.random()*8999)); }
 
 /* ---------- Persetujuan & validasi data (standar kualitas data) ---------- */
-const IC_VER='IC-v1-2026-11';
+const IC_VER='IC-v2-2026-11';
 const URLP=new URLSearchParams(location.search);
 const POS=(URLP.get('pos')||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,24);
 const GRUP=(URLP.get('grup')||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,24);
@@ -948,6 +948,21 @@ function cekPad(v){
   if(s.length>40||/[^A-Za-z0-9' \-]/.test(s)) return {err:'Tulis nama padukuhan saja (huruf/angka), tanpa tanda baca lain.'};
   return {ok:true,val:s.replace(/(^| )([a-z])/g,(m,a,b)=>a+b.toUpperCase()),warn:[]};
 }
+function cekRT(v){
+  const s=String(v||'').trim().replace(/^0+(?=\d)/,'');
+  if(!s) return {err:'RT wajib diisi (angka). Tanyakan ke ketua RT atau lihat KK jika lupa.'};
+  if(!/^\d{1,3}$/.test(s)||+s<1) return {err:'RT diisi angka saja, misalnya 3.'};
+  return {ok:true,val:String(+s).padStart(2,'0'),warn:+s>40?['Nomor RT '+(+s)+' cukup besar. Mohon pastikan benar.']:[]};
+}
+function cekAlamat(v,pad){
+  const s=String(v||'').replace(/\s+/g,' ').trim();
+  if(!s) return {err:'Alamat lengkap wajib diisi agar petugas bisa menemukan rumah Anda.'};
+  if(s.length<10||s.split(' ').length<2||!/[A-Za-z]{3,}/.test(s)) return {err:'Alamat terlalu singkat. Tulis nama jalan/gang, nomor rumah, atau patokan (misalnya: sebelah masjid, depan SD).'};
+  if(s.length>200) return {err:'Alamat terlalu panjang (maksimal 200 karakter).'};
+  if(/[<>{}\[\]=;]/.test(s)) return {err:'Alamat berisi karakter yang tidak diizinkan.'};
+  const w=[]; if(pad && s.toLowerCase().replace(/[^a-z]/g,'')===String(pad).toLowerCase().replace(/[^a-z]/g,'')) w.push('Alamat hanya berisi nama padukuhan. Tambahkan jalan/gang atau patokan rumah.');
+  return {ok:true,val:s,warn:w};
+}
 function fval(id){ const e=document.getElementById(id); return e?e.value:''; }
 function clearErrs(){ document.querySelectorAll('.ferr').forEach(x=>x.remove()); document.querySelectorAll('.bad').forEach(x=>x.classList.remove('bad')); }
 function markErr(id,msg){ const e=document.getElementById(id); if(!e) return; e.classList.add('bad'); const d=document.createElement('div'); d.className='ferr'; d.textContent=msg; (e.closest('.field')||e.parentNode).appendChild(d); }
@@ -960,7 +975,7 @@ function konfirmasiPeringatan(warns,onOk,ringkasan){
   box.innerHTML='<div class="wb" role="dialog" aria-modal="true"><h3>'+(ringkasan?'Pastikan data Anda sudah benar':'Mohon periksa kembali')+'</h3>'
     +(rk?'<div style="margin:0 0 10px">'+rk+'</div>':'')
     +(warns.length?'<ul style="color:#b3261e">'+warns.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>':'')
-    +(ringkasan?'<p style="font-size:12px;color:var(--ink-soft);margin:0 0 10px">Padukuhan dan nomor HP dipakai petugas untuk menghubungi dan mengunjungi rumah Anda. Data yang salah membuat tindak lanjut tidak sampai.</p>':'')
+    +(ringkasan?'<p style="font-size:12px;color:var(--ink-soft);margin:0 0 10px">Alamat dan nomor HP dipakai petugas untuk menghubungi dan mengunjungi rumah Anda. Data yang salah membuat tindak lanjut tidak sampai.</p>':'')
     +'<label class="cbox" style="margin:0 0 12px"><input type="checkbox" id="wb-ok"><span>Saya sudah memeriksa ulang dan data ini <b>benar</b>.</span></label>'
     +'<button class="btn-primary teal" id="wb-go" disabled>Lanjutkan</button><button class="btn-ghost" id="wb-back" style="margin-top:8px">Perbaiki data</button></div>';
   document.body.appendChild(box);
@@ -1023,12 +1038,12 @@ home:()=>`
     <h4>Apa ini?</h4>
     <p>Skrining CANTIKA dari Puskesmas Imogiri I untuk calon pengantin dan ibu hamil. Isinya identitas singkat, pertanyaan tentang kondisi rumah, dua kuesioner pengetahuan (sebelum dan sesudah membaca edukasi), dan bacaan edukasi. Waktu yang dibutuhkan sekitar 10–15 menit.</p>
     <h4>Data yang dikumpulkan</h4>
-    <p>Nama, umur, nomor HP, kalurahan dan padukuhan, usia kehamilan (khusus ibu hamil), jawaban kondisi rumah, dan jawaban kuesioner.</p>
+    <p>Nama, umur, nomor HP, alamat rumah (kalurahan, padukuhan, RT, dan patokan), usia kehamilan (khusus ibu hamil), jawaban kondisi rumah, dan jawaban kuesioner.</p>
     <h4>Untuk apa data dipakai</h4>
     <ul><li>Tindak lanjut layanan kesehatan lingkungan: penentuan prioritas, kunjungan rumah (IKL), dan konsultasi.</li>
     <li>Jika Anda menyetujui pilihan kedua di bawah, jawaban Anda juga dipakai untuk penelitian dan evaluasi program dalam bentuk <b>tanpa nama</b>.</li></ul>
     <h4>Siapa yang dapat melihat</h4>
-    <p>Hanya petugas Puskesmas Imogiri I yang berwenang. Data tidak dijual dan tidak dibagikan kepada pihak lain. Hasil penelitian hanya disajikan dalam bentuk angka gabungan, tanpa nama atau nomor HP.</p>
+    <p>Hanya petugas Puskesmas Imogiri I yang berwenang, dengan login berlapis, dan setiap akses tercatat. Nama, nomor HP, dan alamat disimpan <b>terpisah</b> dari jawaban kuesioner. Data tidak dijual dan tidak dibagikan kepada pihak lain. Hasil penelitian hanya disajikan dalam bentuk angka gabungan, tanpa nama, nomor HP, atau alamat.</p>
     <h4>Sukarela</h4>
     <p>Keikutsertaan Anda <b>sukarela, bukan paksaan</b>. Anda boleh menolak atau berhenti kapan saja, dan pelayanan Anda di Puskesmas <b>tetap berjalan seperti biasa</b>. Anda juga berhak meminta data Anda diperbaiki atau dihapus melalui petugas kesehatan lingkungan Puskesmas Imogiri I.</p>
     <h4>Manfaat dan risiko</h4>
@@ -1062,6 +1077,12 @@ home:()=>`
       <div class="field"><label for="f-desa">Kalurahan</label><select id="f-desa">${DESA.map(d=>`<option ${SK.desa===d?'selected':''}>${d}</option>`).join('')}</select></div>
       <div class="field"><label for="f-pad">Padukuhan</label><input id="f-pad" maxlength="40" value="${esc(SK.pad||'')}" placeholder="Padukuhan"></div>
     </div>
+    <div class="field row">
+      <div class="field"><label for="f-rt">RT</label><input id="f-rt" inputmode="numeric" maxlength="3" value="${esc(SK.rt||'')}" placeholder="contoh: 3"></div>
+      <div></div>
+    </div>
+    <div class="field"><label for="f-alamat">Alamat lengkap / patokan rumah</label><textarea id="f-alamat" rows="2" maxlength="200" placeholder="Contoh: Jl. Imogiri Timur km 12, gang sebelah masjid, rumah cat hijau no. 5">${esc(SK.alamat||'')}</textarea>
+      <p class="hint" style="margin:4px 2px 0">Dipakai petugas untuk kunjungan rumah. Disimpan terpisah dan hanya bisa dilihat petugas.</p></div>
     <label style="display:block;font-size:12.5px;font-weight:600;color:var(--ink-soft);margin:10px 0 4px">Kondisi rumah saat ini</label>
     <p class="hint" style="margin:0 2px 10px">Pilih yang paling sesuai dengan keadaan sebenarnya. Tidak ada jawaban benar atau salah di bagian ini.</p>
     ${rumahTampil(SK.rumah).map(r=>`<div class="q rq" id="rq-${r.k}"><div class="qt">${r.q}</div>
@@ -1408,6 +1429,7 @@ home:()=>`
           <div class="sc">Skor<b>${p.pre} <span class="to">→ ${p.post}</span></b></div>
         </div>
         <div class="note">${esc(p.note)}</div>
+        ${p.alamat||p.hp?`<div style="font-size:12.5px;margin-top:8px;line-height:1.55;color:var(--ink-soft)">${p.alamat?'📍 '+esc(p.alamat)+', '+esc(p.desa||'')+'<br>':''}${p.hp?'📞 <a href="tel:'+esc(p.hp)+'" style="color:var(--teal-700)">'+esc(p.hp)+'</a> · <a href="https://wa.me/62'+esc(String(p.hp).replace(/^0/,''))+'" target="_blank" rel="noopener" style="color:var(--teal-700)">WhatsApp</a>':''}</div>`:''}
         ${p.tag?`<span class="tag">${esc(p.tag)}</span>`:''}
       </div>`).join('')}
     <p class="hint" style="margin-top:6px">Peserta baru dari skrining mandiri muncul di atas dengan penanda BARU.</p>
@@ -1466,7 +1488,7 @@ function setujuSkrining(){
 function tolakSkrining(){ SK=null; go('home'); toast('Tidak apa-apa. Anda tetap bisa memakai layanan lain.'); }
 function syncIdentitas(){
   if(!SK) return; const g=id=>{const e=document.getElementById(id);return e?e.value:undefined;};
-  ['nama','umur','hp','hp2','pad','uk'].forEach(k=>{ const v=g('f-'+k); if(v!==undefined) SK[k]=v; });
+  ['nama','umur','hp','hp2','pad','uk','rt','alamat'].forEach(k=>{ const v=g('f-'+k); if(v!==undefined) SK[k]=v; });
   const d=document.getElementById('f-desa'); if(d) SK.desa=d.value;
 }
 function pickRumah(k,oi){ syncIdentitas(); SK.rumah=SK.rumah||{}; SK.rumah[k]=oi; if(k==='sumber'&&!(oi===0||oi===1)) delete SK.rumah.jarak; const y=window.scrollY, v=document.getElementById('view'), vy=v.scrollTop; render(); window.scrollTo(0,y); v.scrollTop=vy; }
@@ -1487,16 +1509,18 @@ function saveIdentitas(force){
   const hp=take('f-hp',cekHP(SK.hp));
   if(hp && normHP(SK.hp2)!==hp){ markErr('f-hp2','Nomor HP yang diketik ulang tidak sama. Mohon periksa lagi.'); bad=true; }
   const pad=take('f-pad',cekPad(SK.pad));
+  const rt=take('f-rt',cekRT(SK.rt));
+  const alamat=take('f-alamat',cekAlamat(SK.alamat,pad));
   const belum=rumahTampil(SK.rumah).filter(r=>!Number.isInteger((SK.rumah||{})[r.k]));
   belum.forEach(r=>{ const el=document.getElementById('rq-'+r.k); if(el){ el.classList.add('bad'); const d=document.createElement('div'); d.className='ferr'; d.textContent='Pilih salah satu.'; el.appendChild(d);} });
   if(belum.length) bad=true;
   if(bad){ toast('Masih ada data yang perlu diperbaiki'); firstErrScroll(); return; }
   if(umur!==null && umur<18) warns.push('Umur di bawah 18 tahun: mohon pastikan pengisian didampingi orang tua atau wali.');
   if(!force){
-    const ring=[['Nama',nama],['Umur',umur+' tahun']].concat(bumil?[['Usia kehamilan',uk+' minggu']]:[]).concat([['No. HP',hp],['Kalurahan',SK.desa||DESA[0]],['Padukuhan',pad]]);
+    const ring=[['Nama',nama],['Umur',umur+' tahun']].concat(bumil?[['Usia kehamilan',uk+' minggu']]:[]).concat([['No. HP',hp],['Kalurahan',SK.desa||DESA[0]],['Padukuhan',pad],['RT',rt],['Alamat',alamat]]);
     konfirmasiPeringatan(warns,()=>saveIdentitas(true),ring); return;
   }
-  SK.nama=nama; SK.umur=String(umur); SK.uk=bumil?String(uk):''; SK.hp=hp; SK.hp2=hp; SK.pad=pad;
+  SK.nama=nama; SK.umur=String(umur); SK.uk=bumil?String(uk):''; SK.hp=hp; SK.hp2=hp; SK.pad=pad; SK.rt=rt; SK.alamat=alamat;
   SK.desa=SK.desa||DESA[0]; SK.peringatanData=warns.length?warns.join(' | '):'';
   const rk=risikoRumah(SK.rumah); SK.risiko=rk.map(x=>x[0]); SK.risikoTeks=rk.map(x=>x[1]);
   go('sk-pretest');
@@ -1529,7 +1553,7 @@ function computeResult(){
   STORE.skrining.unshift({nama:SK.nama,tipe:SK.tipe,uk:SK.uk,desa:SK.desa,result:SK.result,kode}); save();
   const jw=w=>QZ(w).map((q,i)=>SK[w][i]).join(','), bn=w=>QZ(w).map((q,i)=>SK[w][i]===q.a?1:0).join(',');
   const rumahTeks=rumahTampil(SK.rumah).map(r=>r.k+'='+r.o[SK.rumah[r.k]]).join('; ');
-  SK.payload={kode:kode,nama:SK.nama,tipe:SK.tipe,uk:SK.uk||'',umur:SK.umur||'',hp:SK.hp||'',desa:SK.desa,pad:SK.pad||'',pre:pre,post:post,triase:tri,riskCount:SK.risiko.length,riskList:riskList,
+  SK.payload={kode:kode,nama:SK.nama,tipe:SK.tipe,uk:SK.uk||'',umur:SK.umur||'',hp:SK.hp||'',desa:SK.desa,pad:SK.pad||'',rt:SK.rt||'',alamat:SK.alamat||'',pre:pre,post:post,triase:tri,riskCount:SK.risiko.length,riskList:riskList,
     versi:QUIZ_VER, ic:SK.consent.versi, setujuRiset:SK.consent.riset?'YA':'TIDAK', waktuSetuju:SK.consent.waktu,
     jawabanPre:jw('pre'), jawabanPost:jw('post'), benarPre:bn('pre'), benarPost:bn('post'), durasiPre:SK.durPre, durasiPost:SK.durPost,
     kondisiRumah:rumahTeks, kodeRumah:JSON.stringify(SK.rumah), pos:POS, grup:GRUP, catatanData:SK.peringatanData||''};
