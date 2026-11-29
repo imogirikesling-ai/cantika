@@ -879,15 +879,15 @@ async function loadPetugas(){
 clearToken(); // setiap halaman dibuka ulang, petugas wajib login lagi
 function triLabel(t){ return t==='h'?'Hijau':t==='k'?'Kuning':'Merah'; }
 /* ---------- Register catin/bumil (dasbor petugas) ---------- */
-STATE.reg={kat:'all',st:'belum',q:'',bln:'',batas:40};
+STATE.reg={kat:'all',st:'belum',q:'',bln:'',kal:'',batas:40};
 const BLN_REG=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 function blnLabel(ym){ const p=String(ym).split('-'); return (BLN_REG[+p[1]-1]||p[1])+' '+p[0]; }
 function tglLabel(iso){ if(!iso) return '-'; const p=String(iso).split('-'); return p.length===3? (+p[2])+' '+(BLN_REG[+p[1]-1]||p[1])+' '+p[0] : iso; }
 function waLink(hp,teks){ let h=String(hp||'').replace(/\D/g,''); if(h.indexOf('62')===0) h=h.slice(2); h=h.replace(/^0/,''); return 'https://wa.me/62'+h+(teks?'?text='+encodeURIComponent(teks):''); }
 function regFilter(all){
   const R=STATE.reg; const q=String(R.q||'').toLowerCase().trim(); const qd=q.replace(/\D/g,'');
-  return all.filter(r=>(R.kat==='all'||r.kat===R.kat)&&(R.st==='all'||(R.st==='sudah'?r.st==='sudah':r.st!=='sudah'))&&(!R.bln||(r.akhir||'').slice(0,7)===R.bln)
-    &&(!q||String(r.nm).toLowerCase().includes(q)||String(r.alamat).toLowerCase().includes(q)||(qd.length>=4&&String(r.hp).replace(/\D/g,'').includes(qd))))
+  return all.filter(r=>(R.kat==='all'||r.kat===R.kat)&&(R.st==='all'||(R.st==='sudah'?r.st==='sudah':r.st!=='sudah'))&&(!R.bln||(r.akhir||'').slice(0,7)===R.bln)&&(!R.kal||(R.kal==='-'?!r.kal:r.kal===R.kal))
+    &&(!q||String(r.nm).toLowerCase().includes(q)||String(r.alamat).toLowerCase().includes(q)||String(r.pad||'').toLowerCase().includes(q)||(qd.length>=4&&String(r.hp).replace(/\D/g,'').includes(qd))))
     .sort((a,b)=>(a.st==='sudah')-(b.st==='sudah') || String(b.akhir).localeCompare(String(a.akhir)));
 }
 function regListHtml(all){
@@ -901,6 +901,7 @@ function regListHtml(all){
     <div style="font-size:12.5px;margin-top:6px;line-height:1.55;color:var(--ink-soft)">
       🗓️ Kunjungan ${r.jml>1?r.jml+'× · pertama '+tglLabel(r.awal)+' · terakhir '+tglLabel(r.akhir):tglLabel(r.akhir)}<br>
       ${r.alamat?'📍 '+esc(r.alamat)+'<br>':''}
+      ${r.kal?'🏘️ '+(r.pad?'Pdk. '+esc(r.pad)+', ':'')+'Kal. '+esc(r.kal)+(['Karangtalun','Imogiri','Wukirsari','Girirejo'].includes(r.kal)?'':' <span style="color:#8a4b0f">(luar wilker)</span>')+'<br>':'<span style="color:#8a4b0f">🏘️ Padukuhan/kalurahan belum diisi</span><br>'}
       ${r.hp?'📞 <a href="tel:'+esc(r.hp)+'" style="color:var(--teal-700)">'+esc(r.hp)+'</a> · <a href="'+esc(waLink(r.hp, r.st==='sudah'?'':ajak(r)))+'" target="_blank" rel="noopener" style="color:var(--teal-700)">'+(r.st==='sudah'?'WhatsApp':'Ajak skrining via WA')+'</a>':'<span style="color:var(--ink-faint)">Nomor HP tidak tercatat di rekap</span>'}
       ${r.ks?'<br>🔗 Kode skrining: '+esc(r.ks):''}
       ${r.cat?'<br><span style="color:#a33">⚠️ '+esc(r.cat)+'</span>':''}
@@ -1448,6 +1449,7 @@ home:()=>`
     const belumC=n(r=>r.kat==='catin'&&r.st!=='sudah'), belumB=n(r=>r.kat==='bumil'&&r.st!=='sudah'), sudah=n(r=>r.st==='sudah');
     const chip=(grp,key,l)=>`<button class="chip" aria-pressed="${R[grp]===key}" onclick="STATE.reg.${grp}='${key}';STATE.reg.batas=40;render()">${l}</button>`;
     const bulan=[...new Set(regAll.map(r=>(r.akhir||'').slice(0,7)).filter(Boolean))].sort().reverse();
+    const WK=['Karangtalun','Imogiri','Wukirsari','Girirejo']; const kalOpsi=[...WK.filter(k=>regAll.some(r=>r.kal===k)),...[...new Set(regAll.map(r=>r.kal).filter(k=>k&&!WK.includes(k)))].sort()];
     return header+`
     <div class="pad" style="padding-top:12px">
       ${tabs}
@@ -1457,9 +1459,10 @@ home:()=>`
         <div class="count" style="background:#e3f3ec;color:#17695b"><div class="n">${sudah}</div><div class="l">Sudah skrining</div></div>
       </div>
       <div class="chips">${chip('kat','all','Semua')}${chip('kat','catin','Catin')}${chip('kat','bumil','Bumil')}<span style="width:8px;flex:0 0 auto"></span>${chip('st','belum','Belum skrining')}${chip('st','sudah','Sudah')}${chip('st','all','Semua status')}</div>
-      <div style="display:flex;gap:8px;margin:0 0 12px">
-        <input id="reg-q" type="search" placeholder="Cari nama, padukuhan, atau HP" value="${esc(R.q)}" oninput="STATE.reg.q=this.value;STATE.reg.batas=40;regList()" style="flex:1;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:11px;font-size:13.5px;background:var(--card);color:var(--ink)">
-        <select aria-label="Bulan kunjungan terakhir" onchange="STATE.reg.bln=this.value;STATE.reg.batas=40;regList()" style="padding:10px 8px;border:1px solid var(--line);border-radius:11px;font-size:13px;background:var(--card);color:var(--ink)"><option value="">Semua bulan</option>${bulan.map(b=>`<option value="${b}"${R.bln===b?' selected':''}>${blnLabel(b)}</option>`).join('')}</select>
+      <div style="display:flex;gap:8px;margin:0 0 12px;flex-wrap:wrap">
+        <input id="reg-q" type="search" placeholder="Cari nama, dusun/padukuhan, atau HP" value="${esc(R.q)}" oninput="STATE.reg.q=this.value;STATE.reg.batas=40;regList()" style="flex:1 1 100%;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:11px;font-size:13.5px;background:var(--card);color:var(--ink)">
+        <select aria-label="Kalurahan" onchange="STATE.reg.kal=this.value;STATE.reg.batas=40;regList()" style="padding:10px 6px;border:1px solid var(--line);border-radius:11px;font-size:13px;background:var(--card);color:var(--ink);flex:1;min-width:0"><option value="">Semua kalurahan</option>${kalOpsi.map(k=>`<option value="${esc(k)}"${R.kal===k?' selected':''}>${esc(k)}</option>`).join('')}<option value="-"${R.kal==='-'?' selected':''}>(belum diisi)</option></select>
+        <select aria-label="Bulan kunjungan terakhir" onchange="STATE.reg.bln=this.value;STATE.reg.batas=40;regList()" style="flex:1;min-width:0;padding:10px 8px;border:1px solid var(--line);border-radius:11px;font-size:13px;background:var(--card);color:var(--ink)"><option value="">Semua bulan</option>${bulan.map(b=>`<option value="${b}"${R.bln===b?' selected':''}>${blnLabel(b)}</option>`).join('')}</select>
       </div>
       <div id="reg-list">${regListHtml(regAll)}</div>
       <p class="hint" style="margin-top:6px">Sumber: rekap poli ANC terpadu &amp; catin. Status "sudah" dicocokkan otomatis dari skrining CANTIKA (nomor HP atau nama, kategori sama). Cocok lewat nama saja ditandai <b>cek</b>.</p>

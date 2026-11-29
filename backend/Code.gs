@@ -96,7 +96,9 @@ function tambahBaris(name, obj){
 
 const TABS_ID = {
   Identitas: ['Waktu','Kode','Sumber','Nama','HP','Kalurahan','Padukuhan','RT','Alamat','RW','TanggalLahir','RM'],
-  LogAkses:  ['Waktu','Pengguna','Aksi','Keterangan']
+  LogAkses:  ['Waktu','Pengguna','Aksi','Keterangan'],
+  // Diisi petugas: nama dusun di alamat rekap -> padukuhan & kalurahan resmi (berlaku untuk semua data dengan alamat sama)
+  PetaAlamat:['TeksAlamat','Padukuhan','Kalurahan','JumlahData','Keterangan']
 };
 function identitasSS(){
   let id = props().getProperty('IDENTITAS_ID'), s = null;
@@ -167,6 +169,7 @@ function imporRegisterData(D, sumber){
     shI.getRange(shI.getLastRow()+1, 1, L.length, headI.length).setValues(L.map(function(o){ return headI.map(function(h){ return Object.prototype.hasOwnProperty.call(o.id,h) ? o.id[h] : ''; }); }));
   }
   catatAkses('admin', 'impor register', L.length + ' orang dari ' + sumber);
+  try { isiWilayahRegister(); } catch (e) {}
   return L.length;
 }
 
@@ -501,6 +504,7 @@ function logout(d){ if (d.token) cache().remove('sesi_' + d.token); return { ok:
 /* ================= Data ================= */
 
 function dataPetugas(){
+  try { isiWilayahRegister(); } catch (e) {} // terapkan isian PetaAlamat terbaru sebelum data dibaca
   const s = ss(); const idm = bacaIdentitas();
   const ambil = function(r){ const k = String(r.Kode||'').toUpperCase(); return idm[k] || {}; };
   const triase = rows(s,'Skrining').filter(function(r){ return !dariRegister(r); }).map(function(r){
@@ -565,6 +569,7 @@ function dataRegister(s, idm){
     out.push({
       kode:r.Kode, kat:kat, nm:i.Nama || '(tanpa nama)', hp:String(i.HP||''),
       alamat:[i.Alamat, i.RT ? 'RT ' + i.RT : '', i.RW ? 'RW ' + i.RW : ''].filter(function(x){ return x; }).join(', '),
+      kal:String(r.Kalurahan||''), pad:String(r.Padukuhan||''),
       umur:r.Umur, jk:r.JenisKelamin || '', jml:Number(r.JumlahKunjungan)||1,
       awal:tglIso(r.KunjunganPertama), akhir:tglIso(r.KunjunganTerakhir),
       st:m ? 'sudah' : 'belum', ks:m ? m.kode : '', tri:m ? m.tri : '', cara:cara,
@@ -643,6 +648,124 @@ function doGet(e){
     return json({ found:false });
   }
   return json({ ok:true, msg:'CANTIKA API aktif' });
+}
+
+
+/* ================= Wilayah (kalurahan & padukuhan) ================= */
+// Daftar padukuhan resmi Kapanewon Imogiri — Biro Tata Pemerintahan Setda DIY, "Wilayah Administrasi Pemerintahan DIY 2023".
+const WILAYAH_IMOGIRI = {
+  'Wukirsari':   ['Singosaren','Bendo','Manggung','Sindet','Tilaman','Pundung','Kedungbuweng','Karangkulon','Giriloyo','Cengkehan','Nogosari I','Nogosari II','Karangasem','Jatirejo','Karangtalun','Dengkeng'],
+  'Girirejo':    ['Dronco','Kradenan','Pajimatan','Banyusumurup','Tegalrejo'],
+  'Karangtalun': ['Karangtalun','Setran','Bandungan','Sareyan','Salaman'],
+  'Imogiri':     ['Dukuh','Kertan','Paduresan','Imogiri'],
+  'Selopamioro': ['Lanteng I','Lanteng II','Lemahrubuh','Jetis','Kedungjati','Nogosari','Nawungan I','Nawungan II','Kajor Wetan','Kajor Kulon','Siluk I','Siluk II','Pelemantung','Putat','Kalidadap I','Kalidadap II','Srunggo I','Srunggo II'],
+  'Sriharjo':    ['Miri','Jati','Mojohuro','Pelemadu','Sungapan','Gondosuli','Trukan','Dogongan','Ketos','Ngrancah','Pengkol','Sompok','Wunut'],
+  'Kebonagung':  ['Mandingan','Kanten','Jayan','Kalangan','Tlogo'],
+  'Karangtengah':['Kemasan','Karangtengah','Pucungrowong','Karangrejek','Mojolegi','Numpukan']
+};
+const WILKER = ['Karangtalun','Imogiri','Wukirsari','Girirejo']; // wilayah kerja Puskesmas Imogiri I
+function polaPad(nama){
+  const m = nama.match(/^(.*?)\s+(I|II)$/); let base = m ? m[1] : nama; const rom = m ? m[2] : '';
+  base = base.toLowerCase().replace(/^(karang|kedung|lemah|pucung|kajor|kali|pelem|nawungan)(\w)/, '$1\\s*$2').replace(/\s+/g, '\\s*');
+  let re = '\\b' + base;
+  if (rom === 'I') re += '\\s*(?:i|1)\\b(?!\\s*i)';
+  else if (rom === 'II') re += '\\s*(?:ii|2)\\b';
+  else re += '\\b' + (base === 'nogosari' ? '(?!\\s*(?:i{1,2}|[12])\\b)' : '');
+  return new RegExp(re, 'i');
+}
+let DAFTAR_PAD_ = null;
+function daftarPad(){
+  if (DAFTAR_PAD_) return DAFTAR_PAD_;
+  const L = []; Object.keys(WILAYAH_IMOGIRI).forEach(function(k){ WILAYAH_IMOGIRI[k].forEach(function(p){ L.push({ kal:k, pad:p, re:polaPad(p), n:p.length, kecil:p.toLowerCase() }); }); });
+  L.sort(function(a,b){ return b.n - a.n; }); DAFTAR_PAD_ = L; return L;
+}
+function jarak1(a, b){ // true bila beda tepat 1 huruf (sisip/hapus/ganti)
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, beda = 0;
+  while (i < a.length && j < b.length){ if (a[i] === b[j]){ i++; j++; continue; } if (++beda > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
+  return beda + (a.length - i) + (b.length - j) === 1;
+}
+const LUAR_IMOGIRI = /\b(sleman|gunung\s*kidul|kulon\s*progo|klaten|magelang|temanggung|purworejo|lampung|jawa|sumatera|jakarta|bandung|bekasi|bogor|kota|banjarnegara|kebumen|wonosobo|sukoharjo|surakarta|solo|semarang|kp|ds|jl|perum|kalasan|banguntapan|pleret|pundong|dlingo|piyungan|sewon|kasihan|bambanglipuro|lamongan)\b/i;
+function normTeksAlamat(a){ return String(a||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
+// Tebak kalurahan & padukuhan dari teks alamat. Hanya mengisi bila nama padukuhan resmi disebut (atau salah ketik 1 huruf pada nama panjang).
+function tebakWilayah(alamat){
+  let s = ' ' + String(alamat||'').toLowerCase().replace(/[\/,.;()]+/g,' ').replace(/\s+/g,' ') + ' ';
+  const kalDisebut = Object.keys(WILAYAH_IMOGIRI).filter(function(k){ return k !== 'Imogiri' && k !== 'Karangtalun' && new RegExp('\\b' + k.toLowerCase().replace(/^karang/, 'karang\\s*') + '\\b').test(s); });
+  const hit = [];
+  daftarPad().forEach(function(d){
+    if (hit.some(function(x){ return x.pad === d.pad; })){ hit.push(d); return; } // nama padukuhan sama di kalurahan lain (mis. Karangtalun)
+    const m = s.match(d.re); if (m){ hit.push(d); s = s.slice(0, m.index) + ' # ' + s.slice(m.index + m[0].length); }
+  });
+  if (!hit.length){
+    s.split(/[^a-z]+/).forEach(function(t){ if (t.length < 8) return; daftarPad().forEach(function(d){ if (d.kecil.indexOf(' ') < 0 && d.kecil.length >= 8 && jarak1(t, d.kecil)) hit.push(d); }); });
+  }
+  let H = hit.filter(function(d){ return d.pad !== 'Imogiri'; }); if (!H.length) H = hit;
+  if (kalDisebut.length){ const f = H.filter(function(d){ return kalDisebut.indexOf(d.kal) >= 0; }); if (f.length) H = f; }
+  if (H.filter(function(d){ return d.pad === 'Karangtalun'; }).length === 2){
+    const lain = H.filter(function(d){ return d.pad !== 'Karangtalun'; });
+    if (lain.length) H = lain;
+    else return { kal:'', pad:'', ket:'"Karangtalun" bisa padukuhan di Wukirsari atau kalurahan Karangtalun' };
+  }
+  const kals = H.map(function(d){ return d.kal; }).filter(function(x,i,a){ return a.indexOf(x) === i; });
+  if (H.length && kals.length === 1){
+    const pads = H.map(function(d){ return d.pad; }).filter(function(x,i,a){ return a.indexOf(x) === i; });
+    const pad = pads.length > 1 ? (pads.filter(function(p){ return p !== kals[0]; })[0] || pads[0]) : pads[0];
+    return { kal:kals[0], pad:pad, ket:'' };
+  }
+  if (H.length > 1) return { kal:'', pad:'', ket:'alamat menyebut padukuhan dari beberapa kalurahan' };
+  if (/\bnogosari\b/i.test(alamat)) return { kal:'', pad:'', ket:'"Nogosari" tanpa I/II (Nogosari I/II di Wukirsari, Nogosari di Selopamioro)' };
+  if (LUAR_IMOGIRI.test(alamat)) return { kal:'', pad:'', ket:'alamat di luar Kapanewon Imogiri', luar:true };
+  return { kal:'', pad:'', ket:'nama dusun belum dikenali' };
+}
+// Peta alamat isian petugas (di file IDENTITAS, tab PetaAlamat): teks alamat -> padukuhan & kalurahan.
+function bacaPetaAlamat(){
+  const sh = sheetId('PetaAlamat'); const v = sh.getDataRange().getValues(); const h = v[0].map(String);
+  const cT = h.indexOf('TeksAlamat'), cP = h.indexOf('Padukuhan'), cKl = h.indexOf('Kalurahan');
+  const m = {}; for (let i = 1; i < v.length; i++){ const t = normTeksAlamat(v[i][cT]); if (t) m[t] = { pad:String(v[i][cP]||'').trim(), kal:String(v[i][cKl]||'').trim(), row:i+1 }; }
+  return { sh:sh, head:h, map:m, n:v.length };
+}
+// Isi Kalurahan/Padukuhan baris register (tab Skrining + file IDENTITAS) yang masih kosong. Aman dijalankan berulang.
+function isiWilayahRegister(){
+  const s = ss(); const shS = sheet('Skrining'); const headS = pastikanKolom(shS, TABS.Skrining);
+  const vS = shS.getDataRange().getValues();
+  const cKode = headS.indexOf('Kode'), cSum = headS.indexOf('Sumber'), cKal = headS.indexOf('Kalurahan'), cPad = headS.indexOf('Padukuhan'), cCat = headS.indexOf('CatatanData');
+  const shI = sheetId('Identitas'); const vI = shI.getDataRange().getValues(); const hI = vI[0].map(String);
+  const iK = hI.indexOf('Kode'), iA = hI.indexOf('Alamat'), iKl = hI.indexOf('Kalurahan'), iP = hI.indexOf('Padukuhan');
+  const posI = {}; for (let i = 1; i < vI.length; i++) posI[String(vI[i][iK]).toUpperCase()] = i;
+  const peta = bacaPetaAlamat(); const baruPeta = {};
+  let terisi = 0, belum = 0, ubahI = false;
+  for (let r = 1; r < vS.length; r++){
+    if (!/^Register/i.test(String(vS[r][cSum]||''))) continue;
+    const pi = posI[String(vS[r][cKode]).toUpperCase()]; if (pi === undefined) continue;
+    const alamat = String(vI[pi][iA]||'');
+    let w = null; const pm = peta.map[normTeksAlamat(alamat)];
+    if (pm && pm.kal) w = { kal:pm.kal, pad:pm.pad, ket:'' };
+    if (!w && String(vS[r][cKal]||'')) continue; // sudah terisi dan tidak ada isian peta
+    if (!w) w = tebakWilayah(alamat);
+    const catLama = String(vS[r][cCat]||'').split(' | ').filter(function(x){ return x && x.indexOf('wilayah: ') !== 0; });
+    if (w.kal){
+      if (String(vS[r][cKal]) !== w.kal || String(vS[r][cPad]) !== w.pad){
+        shS.getRange(r+1, cKal+1).setValue(teks(w.kal)); shS.getRange(r+1, cPad+1).setValue(teks(w.pad));
+        vI[pi][iKl] = "'" + w.kal; vI[pi][iP] = "'" + w.pad; ubahI = true; terisi++;
+      }
+      if (catLama.join(' | ') !== String(vS[r][cCat]||'')) shS.getRange(r+1, cCat+1).setValue(teks(catLama.join(' | ')));
+    } else {
+      belum++;
+      const cat = catLama.concat(['wilayah: ' + w.ket + (w.luar ? '' : ' — isi di tab PetaAlamat (file IDENTITAS)')]).join(' | ');
+      if (cat !== String(vS[r][cCat]||'')) shS.getRange(r+1, cCat+1).setValue(teks(cat));
+      if (!w.luar){ const t = normTeksAlamat(alamat); if (t && !peta.map[t]){ baruPeta[t] = baruPeta[t] || { teks:alamat.trim(), n:0, ket:w.ket }; baruPeta[t].n++; } }
+    }
+  }
+  if (ubahI){
+    shI.getRange(2, iKl+1, vI.length-1, 1).setValues(vI.slice(1).map(function(x){ return [x[iKl]]; }));
+    shI.getRange(2, iP+1, vI.length-1, 1).setValues(vI.slice(1).map(function(x){ return [x[iP]]; }));
+  }
+  const tambah = Object.keys(baruPeta).sort().map(function(t){ const o = baruPeta[t];
+    return peta.head.map(function(h){ return ({ TeksAlamat:teks(o.teks), Padukuhan:'', Kalurahan:'', JumlahData:o.n, Keterangan:teks(o.ket) })[h] || ''; }); });
+  if (tambah.length) peta.sh.getRange(peta.sh.getLastRow()+1, 1, tambah.length, peta.head.length).setValues(tambah);
+  const ket = terisi + ' baris diisi kalurahan/padukuhan; ' + belum + ' belum; ' + tambah.length + ' teks alamat baru di PetaAlamat';
+  if (terisi || tambah.length) catatAkses('sistem', 'isi wilayah register', ket);
+  return ket;
 }
 
 /* ================= Utilitas ================= */
