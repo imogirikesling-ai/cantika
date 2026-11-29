@@ -49,7 +49,9 @@ const TABS = {
                'KondisiRumah','KodeRumah','Pos','Grup','CatatanData','NotifEmail','Identitas'],
   Lapor:      ['Waktu','Kode','Jenis','Kalurahan','Padukuhan','Deskripsi','HP','Status','Persetujuan','Pos','Identitas'],
   Konsultasi: ['Waktu','Kode','Nama','Kategori','Umur','HP','Kalurahan','Padukuhan','Masalah','Mode','Hari','Antrean','Status','Persetujuan','Pos','Identitas'],
-  Petugas:    ['Username','SandiBaru','Aktif','Hash','Salt','TerakhirLogin','Keterangan','Email','StatusSandi']
+  Petugas:    ['Username','SandiBaru','Aktif','Hash','Salt','TerakhirLogin','Keterangan','Email','StatusSandi'],
+  // Register = catin/bumil yang tercatat dilayani Puskesmas (dari rekap poli), BELUM tentu sudah skrining CANTIKA.
+  Register:   ['Kode','Kategori','KunjunganPertama','KunjunganTerakhir','JumlahKunjungan','Umur','JenisKelamin','JenisPasien','StatusSkrining','KodeSkrining','Sumber','CatatanData','Identitas']
 };
 
 function setup(){ Object.keys(TABS).forEach(function(n){ sheet(n); }); }
@@ -88,7 +90,7 @@ function tambahBaris(name, obj){
 /* ================= Penyimpanan identitas terpisah ================= */
 
 const TABS_ID = {
-  Identitas: ['Waktu','Kode','Sumber','Nama','HP','Kalurahan','Padukuhan','RT','Alamat'],
+  Identitas: ['Waktu','Kode','Sumber','Nama','HP','Kalurahan','Padukuhan','RT','Alamat','RW','TanggalLahir','RM'],
   LogAkses:  ['Waktu','Pengguna','Aksi','Keterangan']
 };
 function identitasSS(){
@@ -119,6 +121,39 @@ function bacaIdentitas(){
 function catatAkses(user, aksi, ket){
   try{ const sh = sheetId('LogAkses'); sh.appendRow([new Date(), teks(user||'-'), teks(aksi), teks(ket||'')]); }catch(e){}
 }
+// Menandai skrining lama (sebelum 10 soal) sebagai versi v1 agar tidak tercampur saat analisis.
+function tandaiVersiLama(){
+  const sh = sheet('Skrining'); const head = pastikanKolom(sh, TABS.Skrining); const n = sh.getLastRow(); if (n < 2) return 0;
+  const cv = head.indexOf('Versi'); const v = sh.getRange(2, cv+1, n-1, 1).getValues(); let k = 0;
+  v.forEach(function(r,i){ if (!r[0]){ sh.getRange(i+2, cv+1).setValue('v1 (6 soal)'); k++; } });
+  return k;
+}
+
+// Impor register (dipanggil fungsi sekali-jalan; data tidak disimpan di kode permanen).
+// D: [Kode, Kategori, KunjunganPertama, KunjunganTerakhir, Jumlah, Umur, JK, JenisPasien, Nama, TglLahir, HP, Alamat, RT, RW, RM]
+function imporRegisterData(D, sumber){
+  const shR = sheet('Register'); const headR = pastikanKolom(shR, TABS.Register);
+  const shI = sheetId('Identitas'); const headI = pastikanKolom(shI, TABS_ID.Identitas);
+  const ada = {}; rows(ss(),'Register').forEach(function(r){ ada[String(r.Kode).toUpperCase()] = 1; });
+  const tR = [], tI = [], skr = new Date();
+  const tg = function(s){ if (!s) return ''; const p = String(s).split('-'); return new Date(+p[0], +p[1]-1, +p[2]); };
+  D.forEach(function(d){
+    if (ada[String(d[0]).toUpperCase()]) return;
+    const cat = (d[5] !== '' && (d[5] < 10 || d[5] > 60)) ? 'umur tidak wajar, cek tanggal lahir di rekap' : '';
+    const oR = { Kode:teks(d[0]), Kategori:teks(d[1]), KunjunganPertama:tg(d[2]), KunjunganTerakhir:tg(d[3]), JumlahKunjungan:d[4], Umur:angka(d[5]),
+      JenisKelamin:teks(d[6]), JenisPasien:teks(d[7]), StatusSkrining:'belum', KodeSkrining:'', Sumber:teks(sumber), CatatanData:teks(cat), Identitas:'terpisah' };
+    const oI = { Waktu:skr, Kode:teks(d[0]), Sumber:'Register', Nama:teks(d[8]), HP:teks(d[10]), Alamat:teks(d[11]), RT:teks(d[12]), RW:teks(d[13]), TanggalLahir:tg(d[9]), RM:teks(d[14]) };
+    tR.push(headR.map(function(h){ return Object.prototype.hasOwnProperty.call(oR,h) ? oR[h] : ''; }));
+    tI.push(headI.map(function(h){ return Object.prototype.hasOwnProperty.call(oI,h) ? oI[h] : ''; }));
+  });
+  if (tR.length){
+    shR.getRange(shR.getLastRow()+1, 1, tR.length, headR.length).setValues(tR);
+    shI.getRange(shI.getLastRow()+1, 1, tI.length, headI.length).setValues(tI);
+  }
+  catatAkses('admin', 'impor register', tR.length + ' orang dari ' + sumber);
+  return tR.length;
+}
+
 // Sekali jalan dari editor: memindahkan nama/HP baris lama ke CANTIKA IDENTITAS lalu mengosongkannya di CANTIKA DATABASE.
 function pindahkanIdentitasLama(){
   const s = ss(); const sudah = bacaIdentitas(); let pindah = 0;
