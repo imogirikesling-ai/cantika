@@ -464,7 +464,51 @@ function dataPetugas(){
     const i = ambil(r);
     return { nama:i.Nama || r.Nama || '(tanpa nama)', hp:String(i.HP || r.HP || ''), kategori:r.Kategori, desa:r.Kalurahan, mode:r.Mode, hari:r.Hari, antrean:r.Antrean, masalah:r.Masalah };
   });
-  return { triase:triase, konsultasi:konsultasi };
+  return { triase:triase, konsultasi:konsultasi, register:dataRegister(s, idm) };
+}
+
+/* Register catin/bumil dari rekap poli + pencocokan ke skrining CANTIKA.
+   Cocok bila kategori sama DAN (nomor HP sama, atau nama sama). Cocok nama saja ditandai 'nama' supaya petugas mengecek. */
+function normNama(v){ return String(v||'').toLowerCase().replace(/\(.*?\)/g,' ').replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim(); }
+function tglIso(v){
+  if (!v) return '';
+  const d = (v instanceof Date) ? v : new Date(v);
+  return isNaN(d.getTime()) ? String(v) : Utilities.formatDate(d, 'Asia/Jakarta', 'yyyy-MM-dd');
+}
+function dataRegister(s, idm){
+  const sh = s.getSheetByName('Register'); if (!sh) return [];
+  const R = rows(s,'Register'); if (!R.length) return [];
+  const byHp = {}, byNm = {};
+  rows(s,'Skrining').forEach(function(r){
+    const i = idm[String(r.Kode||'').toUpperCase()] || {};
+    const kat = r.Tipe === 'bumil' ? 'bumil' : 'catin';
+    const o = { kode:String(r.Kode||''), tri:String(r.Triase||'') };
+    const hp = hpBersih(i.HP || r.HP); if (hp.length >= 9) byHp[kat + '|' + hp] = o;
+    const nm = normNama(i.Nama || r.Nama); if (nm) byNm[kat + '|' + nm] = o;
+  });
+  const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  const cS = head.indexOf('StatusSkrining'), cK = head.indexOf('KodeSkrining');
+  return R.map(function(r, idx){
+    const i = idm[String(r.Kode||'').toUpperCase()] || {};
+    const kat = String(r.Kategori||'');
+    const hp = hpBersih(i.HP);
+    let m = null, cara = '';
+    if (hp.length >= 9 && byHp[kat + '|' + hp]){ m = byHp[kat + '|' + hp]; cara = 'hp'; }
+    else { const nm = normNama(i.Nama); if (nm && byNm[kat + '|' + nm]){ m = byNm[kat + '|' + nm]; cara = 'nama'; } }
+    const status = m ? 'sudah' : 'belum';
+    // Simpan status ke sheet hanya bila berubah, supaya rekap di spreadsheet ikut benar.
+    if (cS >= 0 && String(r.StatusSkrining||'') !== status){
+      sh.getRange(idx + 2, cS + 1).setValue(status);
+      if (cK >= 0) sh.getRange(idx + 2, cK + 1).setValue(m ? teks(m.kode) : '');
+    }
+    return {
+      kode:r.Kode, kat:kat, nm:i.Nama || '(tanpa nama)', hp:String(i.HP||''),
+      alamat:[i.Alamat, i.RT ? 'RT ' + i.RT : '', i.RW ? 'RW ' + i.RW : ''].filter(function(x){ return x; }).join(', '),
+      umur:r.Umur, jk:r.JenisKelamin || '', jml:Number(r.JumlahKunjungan)||1,
+      awal:tglIso(r.KunjunganPertama), akhir:tglIso(r.KunjunganTerakhir),
+      st:status, ks:m ? m.kode : '', tri:m ? m.tri : '', cara:cara, cat:r.CatatanData || ''
+    };
+  });
 }
 
 function doPost(e){
@@ -480,7 +524,7 @@ function doPost(e){
       case 'petugas': {
         const s = cekSesi(d.token); if (!s) return json({ error:'auth' });
         const out = dataPetugas(); out.me = { user:s.user };
-        catatAkses(s.user, 'buka dasbor', out.triase.length + ' skrining, ' + out.konsultasi.length + ' konsultasi');
+        catatAkses(s.user, 'buka dasbor', out.triase.length + ' skrining, ' + out.konsultasi.length + ' konsultasi, ' + out.register.length + ' register');
         return json(out);
       }
       case 'skrining': {
