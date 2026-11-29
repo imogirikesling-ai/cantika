@@ -1,4 +1,4 @@
-/*  CANTIKA — Backend Google Apps Script (v3)
+/*  CANTIKA — Backend Google Apps Script (v4: skrining tersimpan bertahap sejak identitas)
     Spreadsheet: CANTIKA DATABASE. Deploy > Kelola deployment > edit > Versi baru > Terapkan
     (Jalankan sebagai: Saya, Akses: Siapa saja) — URL /exec tetap sama.
 
@@ -48,7 +48,9 @@ const TABS = {
                'Versi','VersiPersetujuan','SetujuRiset','WaktuSetuju','JawabanPre','JawabanPost','BenarPre','BenarPost','DurasiPreDetik','DurasiPostDetik',
                'KondisiRumah','KodeRumah','Pos','Grup','CatatanData','NotifEmail','Identitas',
                // Kolom data register poli (catin & ANC bumil yang tercatat dilayani Puskesmas, belum tentu sudah skrining CANTIKA)
-               'Sumber','KunjunganPertama','KunjunganTerakhir','JumlahKunjungan','JenisKelamin','JenisPasien','KodeSkrining'],
+               'Sumber','KunjunganPertama','KunjunganTerakhir','JumlahKunjungan','JenisKelamin','JenisPasien','KodeSkrining',
+               // Skrining bertahap (v4): baris dibuat saat identitas disimpan, lalu diperbarui setelah pre-test dan saat selesai
+               'Tahap','WaktuMulai','DurasiSuratDetik'],
   Lapor:      ['Waktu','Kode','Jenis','Kalurahan','Padukuhan','Deskripsi','HP','Status','Persetujuan','Pos','Identitas'],
   Konsultasi: ['Waktu','Kode','Nama','Kategori','Umur','HP','Kalurahan','Padukuhan','Masalah','Mode','Hari','Antrean','Status','Persetujuan','Pos','Identitas'],
   Petugas:    ['Username','SandiBaru','Aktif','Hash','Salt','TerakhirLogin','Keterangan','Email','StatusSandi']
@@ -58,6 +60,9 @@ const TABS = {
 const SUMBER_REG = { catin:'Register Catin', bumil:'Register ANC Bumil' };
 const AWALAN_REG = { catin:'CATIN-', bumil:'BUMIL-' };
 function dariRegister(r){ return /^Register/i.test(String(r.Sumber||'')); }
+// Skrining yang baru sampai identitas/pre-test (peserta berhenti di tengah atau masih mengisi).
+const STATUS_PROSES = 'belum selesai';
+function belumSelesai(r){ return String(r.Status||'') === STATUS_PROSES; }
 
 function setup(){ Object.keys(TABS).forEach(function(n){ sheet(n); }); }
 
@@ -89,6 +94,31 @@ function tambahBaris(name, obj){
     const head = pastikanKolom(sh, TABS[name]);
     sh.appendRow(head.map(function(h){ return Object.prototype.hasOwnProperty.call(obj,h) ? obj[h] : ''; }));
     return { sh:sh, row:sh.getLastRow(), head:head };
+  } finally { lock.releaseLock(); }
+}
+
+// Cari nomor baris berdasarkan Kode (dari bawah, karena baris terbaru di bawah). 0 = tidak ada.
+function barisKode(sh, head, kode){
+  const c = head.indexOf('Kode'); const n = sh.getLastRow();
+  const k = String(kode||'').replace(/^'/,'').trim().toUpperCase();
+  if (c < 0 || n < 2 || !k) return 0;
+  const v = sh.getRange(2, c+1, n-1, 1).getValues();
+  for (let i = v.length - 1; i >= 0; i--) if (String(v[i][0]).trim().toUpperCase() === k) return i + 2;
+  return 0;
+}
+// Perbarui baris dengan Kode yang sama; bila belum ada, tambah baris baru. Hanya kolom yang dikirim yang ditulis
+// (per sel, supaya nilai lama seperti nomor berawalan 0 tidak berubah format).
+function perbaruiAtauTambah(name, kode, obj){
+  const lock = LockService.getScriptLock(); lock.waitLock(15000);
+  try{
+    const sh = sheet(name); const head = pastikanKolom(sh, TABS[name]);
+    const row = barisKode(sh, head, kode);
+    if (!row){
+      sh.appendRow(head.map(function(h){ return Object.prototype.hasOwnProperty.call(obj,h) ? obj[h] : ''; }));
+      return { sh:sh, row:sh.getLastRow(), head:head, baru:true };
+    }
+    head.forEach(function(h, i){ if (Object.prototype.hasOwnProperty.call(obj,h)) sh.getRange(row, i+1).setValue(obj[h]); });
+    return { sh:sh, row:row, head:head, baru:false };
   } finally { lock.releaseLock(); }
 }
 
@@ -507,7 +537,16 @@ function dataPetugas(){
   try { isiWilayahRegister(); } catch (e) {} // terapkan isian PetaAlamat terbaru sebelum data dibaca
   const s = ss(); const idm = bacaIdentitas();
   const ambil = function(r){ const k = String(r.Kode||'').toUpperCase(); return idm[k] || {}; };
-  const triase = rows(s,'Skrining').filter(function(r){ return !dariRegister(r); }).map(function(r){
+  const semua = rows(s,'Skrining').filter(function(r){ return !dariRegister(r); });
+  // Peserta yang berhenti sebelum selesai: tetap terlihat petugas supaya bisa dihubungi.
+  const berhenti = semua.filter(belumSelesai).map(function(r){
+    const i = ambil(r);
+    return { kode:r.Kode, nm:i.Nama || '(tanpa nama)', hp:String(i.HP || ''),
+      tipe:(r.Tipe==='bumil'?'Ibu hamil':'Calon pengantin') + (r.UsiaKehamilan? ' · '+r.UsiaKehamilan+' mgg':''),
+      desa:r.Kalurahan, pad:r.Padukuhan, tahap:String(r.Tahap||'identitas'), pre:r.SkorPre === '' ? '' : Number(r.SkorPre),
+      waktu:r.WaktuMulai ? Utilities.formatDate(new Date(r.WaktuMulai), 'Asia/Jakarta', 'dd/MM/yyyy HH:mm') : '' };
+  }).reverse();
+  const triase = semua.filter(function(r){ return !belumSelesai(r); }).map(function(r){
     const i = ambil(r);
     return {
       kode: r.Kode,
@@ -526,7 +565,7 @@ function dataPetugas(){
     const i = ambil(r);
     return { nama:i.Nama || r.Nama || '(tanpa nama)', hp:String(i.HP || r.HP || ''), kategori:r.Kategori, desa:r.Kalurahan, mode:r.Mode, hari:r.Hari, antrean:r.Antrean, masalah:r.Masalah };
   });
-  return { triase:triase, konsultasi:konsultasi, register:dataRegister(s, idm) };
+  return { triase:triase, berhenti:berhenti, konsultasi:konsultasi, register:dataRegister(s, idm) };
 }
 
 /* Register catin/bumil dari rekap poli + pencocokan ke skrining CANTIKA.
@@ -542,7 +581,7 @@ function dataRegister(s, idm){
   const S = rows(s,'Skrining'); if (!S.length) return [];
   const byHp = {}, byNm = {};
   S.forEach(function(r){
-    if (dariRegister(r)) return;
+    if (dariRegister(r) || belumSelesai(r)) return;
     const i = idm[String(r.Kode||'').toUpperCase()] || {};
     const kat = r.Tipe === 'bumil' ? 'bumil' : 'catin';
     const o = { kode:String(r.Kode||''), tri:String(r.Triase||'') };
@@ -595,15 +634,41 @@ function doPost(e){
         catatAkses(s.user, 'buka dasbor', out.triase.length + ' skrining, ' + out.konsultasi.length + ' konsultasi, ' + out.register.length + ' register');
         return json(out);
       }
-      case 'skrining': {
+      // Tahap 1: identitas + kondisi rumah tersimpan begitu peserta menekan "Mulai Pre-test".
+      case 'skrining_mulai': {
+        const sh0 = sheet('Skrining'); const h0 = pastikanKolom(sh0, TABS.Skrining);
+        const ada0 = barisKode(sh0, h0, d.kode);
+        // Peserta kembali ke halaman identitas lalu mengubah data: baris identitas baru ditambahkan (bacaIdentitas memakai baris terakhir per Kode).
         simpanIdentitas({ Waktu:new Date(), Kode:teks(d.kode), Sumber:'Skrining', Nama:teks(d.nama), HP:teks(hpBersih(d.hp)), Kalurahan:teks(d.desa), Padukuhan:teks(d.pad), RT:teks(d.rt), Alamat:teks(d.alamat) });
-        const ins = tambahBaris('Skrining', {
-          Waktu:new Date(), Kode:teks(d.kode), Tipe:teks(d.tipe), UsiaKehamilan:angka(d.uk), Umur:angka(d.umur), Identitas:'terpisah',
+        const o0 = {
+          Waktu:new Date(), Kode:teks(d.kode), Tipe:teks(d.tipe), UsiaKehamilan:angka(d.uk), Umur:angka(d.umur), JenisKelamin:teks(d.jk), Identitas:'terpisah',
+          Kalurahan:teks(d.desa), Padukuhan:teks(d.pad), JmlRisiko:angka(d.riskCount), CatatanRisiko:teks((d.riskList||[]).join('; ')),
+          Status:STATUS_PROSES, Tahap:'identitas', Versi:teks(d.versi), VersiPersetujuan:teks(d.ic), SetujuRiset:teks(d.setujuRiset), WaktuSetuju:teks(d.waktuSetuju),
+          KondisiRumah:teks(d.kondisiRumah), KodeRumah:teks(d.kodeRumah), Pos:teks(d.pos), Grup:teks(d.grup), CatatanData:teks(d.catatanData)
+        };
+        if (!ada0) o0.WaktuMulai = new Date();
+        perbaruiAtauTambah('Skrining', d.kode, o0);
+        break;
+      }
+      // Tahap 2: nilai pre-test (baris yang sama diperbarui).
+      case 'skrining_pre': {
+        const sh1 = sheet('Skrining'); const h1 = pastikanKolom(sh1, TABS.Skrining);
+        if (!barisKode(sh1, h1, d.kode)) break; // baris awal belum ada: data lengkap tetap masuk saat selesai
+        perbaruiAtauTambah('Skrining', d.kode, { SkorPre:angka(d.pre), JawabanPre:teks(d.jawabanPre), BenarPre:teks(d.benarPre), DurasiPreDetik:angka(d.durasiPre), Tahap:'pretest' });
+        break;
+      }
+      // Tahap 3: selesai. Bila baris awal sudah ada, diperbarui; bila belum (mis. sinyal putus di awal), ditambah seperti versi lama.
+      case 'skrining': {
+        const sh2 = sheet('Skrining'); const h2 = pastikanKolom(sh2, TABS.Skrining);
+        if (!barisKode(sh2, h2, d.kode))
+          simpanIdentitas({ Waktu:new Date(), Kode:teks(d.kode), Sumber:'Skrining', Nama:teks(d.nama), HP:teks(hpBersih(d.hp)), Kalurahan:teks(d.desa), Padukuhan:teks(d.pad), RT:teks(d.rt), Alamat:teks(d.alamat) });
+        const ins = perbaruiAtauTambah('Skrining', d.kode, {
+          Waktu:new Date(), Kode:teks(d.kode), Tipe:teks(d.tipe), UsiaKehamilan:angka(d.uk), Umur:angka(d.umur), JenisKelamin:teks(d.jk), Identitas:'terpisah',
           Kalurahan:teks(d.desa), Padukuhan:teks(d.pad), SkorPre:angka(d.pre), SkorPost:angka(d.post), Triase:teks(d.triase), JmlRisiko:angka(d.riskCount),
-          CatatanRisiko:teks((d.riskList||[]).join('; ')), Status:'baru',
+          CatatanRisiko:teks((d.riskList||[]).join('; ')), Status:'baru', Tahap:'selesai',
           Versi:teks(d.versi), VersiPersetujuan:teks(d.ic), SetujuRiset:teks(d.setujuRiset), WaktuSetuju:teks(d.waktuSetuju),
           JawabanPre:teks(d.jawabanPre), JawabanPost:teks(d.jawabanPost), BenarPre:teks(d.benarPre), BenarPost:teks(d.benarPost),
-          DurasiPreDetik:angka(d.durasiPre), DurasiPostDetik:angka(d.durasiPost), KondisiRumah:teks(d.kondisiRumah), KodeRumah:teks(d.kodeRumah),
+          DurasiPreDetik:angka(d.durasiPre), DurasiPostDetik:angka(d.durasiPost), DurasiSuratDetik:angka(d.durasiSurat), KondisiRumah:teks(d.kondisiRumah), KodeRumah:teks(d.kodeRumah),
           Pos:teks(d.pos), Grup:teks(d.grup), CatatanData:teks(d.catatanData)
         });
         if (String(d.triase) === 'm'){
@@ -641,7 +706,7 @@ function doGet(e){
     if (!kode) return json({ found:false });
     const lap = rows(s,'Lapor').filter(function(r){ return String(r.Kode).toUpperCase()===kode; })[0];
     if (lap) return json({ found:true, type:'lapor', jenis:lap.Jenis, desa:lap.Kalurahan, pad:lap.Padukuhan, status:lap.Status });
-    const sk = rows(s,'Skrining').filter(function(r){ return !dariRegister(r) && String(r.Kode).toUpperCase()===kode; })[0];
+    const sk = rows(s,'Skrining').filter(function(r){ return !dariRegister(r) && !belumSelesai(r) && String(r.Kode).toUpperCase()===kode; })[0];
     if (sk) return json({ found:true, type:'skrining', triase:sk.Triase });
     const kon = rows(s,'Konsultasi').filter(function(r){ return String(r.Kode).toUpperCase()===kode; })[0];
     if (kon) return json({ found:true, type:'konsultasi', hari:kon.Hari, antrean:kon.Antrean });
