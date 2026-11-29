@@ -46,13 +46,18 @@ function cache(){ return CacheService.getScriptCache(); }
 const TABS = {
   Skrining:   ['Waktu','Kode','Nama','Tipe','UsiaKehamilan','Umur','HP','Kalurahan','Padukuhan','SkorPre','SkorPost','Triase','JmlRisiko','CatatanRisiko','Status',
                'Versi','VersiPersetujuan','SetujuRiset','WaktuSetuju','JawabanPre','JawabanPost','BenarPre','BenarPost','DurasiPreDetik','DurasiPostDetik',
-               'KondisiRumah','KodeRumah','Pos','Grup','CatatanData','NotifEmail','Identitas'],
+               'KondisiRumah','KodeRumah','Pos','Grup','CatatanData','NotifEmail','Identitas',
+               // Kolom data register poli (catin & ANC bumil yang tercatat dilayani Puskesmas, belum tentu sudah skrining CANTIKA)
+               'Sumber','KunjunganPertama','KunjunganTerakhir','JumlahKunjungan','JenisKelamin','JenisPasien','KodeSkrining'],
   Lapor:      ['Waktu','Kode','Jenis','Kalurahan','Padukuhan','Deskripsi','HP','Status','Persetujuan','Pos','Identitas'],
   Konsultasi: ['Waktu','Kode','Nama','Kategori','Umur','HP','Kalurahan','Padukuhan','Masalah','Mode','Hari','Antrean','Status','Persetujuan','Pos','Identitas'],
-  Petugas:    ['Username','SandiBaru','Aktif','Hash','Salt','TerakhirLogin','Keterangan','Email','StatusSandi'],
-  // Register = catin/bumil yang tercatat dilayani Puskesmas (dari rekap poli), BELUM tentu sudah skrining CANTIKA.
-  Register:   ['Kode','Kategori','KunjunganPertama','KunjunganTerakhir','JumlahKunjungan','Umur','JenisKelamin','JenisPasien','StatusSkrining','KodeSkrining','Sumber','CatatanData','Identitas']
+  Petugas:    ['Username','SandiBaru','Aktif','Hash','Salt','TerakhirLogin','Keterangan','Email','StatusSandi']
 };
+// Baris di tab Skrining yang berasal dari rekap poli (bukan hasil skrining): Sumber = 'Register Catin' / 'Register ANC Bumil',
+// kode CATIN-xxxx / BUMIL-xxxx, skor & triase kosong, Status 'belum skrining' (berubah 'sudah skrining' bila orangnya skrining).
+const SUMBER_REG = { catin:'Register Catin', bumil:'Register ANC Bumil' };
+const AWALAN_REG = { catin:'CATIN-', bumil:'BUMIL-' };
+function dariRegister(r){ return /^Register/i.test(String(r.Sumber||'')); }
 
 function setup(){ Object.keys(TABS).forEach(function(n){ sheet(n); }); }
 
@@ -129,29 +134,82 @@ function tandaiVersiLama(){
   return k;
 }
 
+// Baris register untuk tab Skrining. o: {kode,kat,awal,akhir,jml,umur,jk,jenis,status,ks,cat}
+function barisRegister(head, o){
+  const cat = [o.cat, 'data rekap poli; Waktu = tanggal kunjungan pertama; skor & triase kosong karena belum skrining CANTIKA'].filter(function(x){ return x; }).join(' | ');
+  const v = { Waktu:o.awal || '', Kode:teks(o.kode), Tipe:o.kat, Umur:angka(o.umur), Status:o.status || 'belum skrining', Versi:'register poli',
+    Sumber:SUMBER_REG[o.kat], KunjunganPertama:o.awal || '', KunjunganTerakhir:o.akhir || '', JumlahKunjungan:angka(o.jml),
+    JenisKelamin:teks(o.jk), JenisPasien:teks(o.jenis), KodeSkrining:teks(o.ks), CatatanData:teks(cat), Identitas:'terpisah' };
+  return head.map(function(h){ return Object.prototype.hasOwnProperty.call(v,h) ? v[h] : ''; });
+}
+function urutRegister(a, b){ return (a.kat === b.kat ? 0 : (a.kat === 'catin' ? -1 : 1)) || (a.awal && b.awal ? a.awal - b.awal : 0); }
+
 // Impor register (dipanggil fungsi sekali-jalan; data tidak disimpan di kode permanen).
 // D: [Kode, Kategori, KunjunganPertama, KunjunganTerakhir, Jumlah, Umur, JK, JenisPasien, Nama, TglLahir, HP, Alamat, RT, RW, RM]
+// Kode boleh CATIN-xxxx / BUMIL-xxxx; kode lain diganti otomatis sesuai kategori.
 function imporRegisterData(D, sumber){
-  const shR = sheet('Register'); const headR = pastikanKolom(shR, TABS.Register);
+  const shS = sheet('Skrining'); const headS = pastikanKolom(shS, TABS.Skrining);
   const shI = sheetId('Identitas'); const headI = pastikanKolom(shI, TABS_ID.Identitas);
-  const ada = {}; rows(ss(),'Register').forEach(function(r){ ada[String(r.Kode).toUpperCase()] = 1; });
-  const tR = [], tI = [], skr = new Date();
+  const ada = {}; rows(ss(),'Skrining').forEach(function(r){ ada[String(r.Kode).toUpperCase()] = 1; });
   const tg = function(s){ if (!s) return ''; const p = String(s).split('-'); return new Date(+p[0], +p[1]-1, +p[2]); };
+  const L = [], skr = new Date();
   D.forEach(function(d){
-    if (ada[String(d[0]).toUpperCase()]) return;
+    const kat = d[1] === 'bumil' ? 'bumil' : 'catin';
+    let kode = String(d[0]); if (kode.indexOf(AWALAN_REG[kat]) !== 0) kode = AWALAN_REG[kat] + kode.replace(/^\D+/, '').replace(/\D/g,'').slice(-4);
+    if (ada[kode.toUpperCase()]) return;
     const cat = (d[5] !== '' && (d[5] < 10 || d[5] > 60)) ? 'umur tidak wajar, cek tanggal lahir di rekap' : '';
-    const oR = { Kode:teks(d[0]), Kategori:teks(d[1]), KunjunganPertama:tg(d[2]), KunjunganTerakhir:tg(d[3]), JumlahKunjungan:d[4], Umur:angka(d[5]),
-      JenisKelamin:teks(d[6]), JenisPasien:teks(d[7]), StatusSkrining:'belum', KodeSkrining:'', Sumber:teks(sumber), CatatanData:teks(cat), Identitas:'terpisah' };
-    const oI = { Waktu:skr, Kode:teks(d[0]), Sumber:'Register', Nama:teks(d[8]), HP:teks(d[10]), Alamat:teks(d[11]), RT:teks(d[12]), RW:teks(d[13]), TanggalLahir:tg(d[9]), RM:teks(d[14]) };
-    tR.push(headR.map(function(h){ return Object.prototype.hasOwnProperty.call(oR,h) ? oR[h] : ''; }));
-    tI.push(headI.map(function(h){ return Object.prototype.hasOwnProperty.call(oI,h) ? oI[h] : ''; }));
+    L.push({ kode:kode, kat:kat, awal:tg(d[2]), akhir:tg(d[3]), jml:d[4], umur:d[5], jk:d[6], jenis:d[7], cat:cat,
+      id:{ Waktu:skr, Kode:teks(kode), Sumber:SUMBER_REG[kat], Nama:teks(d[8]), HP:teks(d[10]), Alamat:teks(d[11]), RT:teks(d[12]), RW:teks(d[13]), TanggalLahir:tg(d[9]), RM:teks(d[14]) } });
   });
-  if (tR.length){
-    shR.getRange(shR.getLastRow()+1, 1, tR.length, headR.length).setValues(tR);
-    shI.getRange(shI.getLastRow()+1, 1, tI.length, headI.length).setValues(tI);
+  L.sort(urutRegister);
+  if (L.length){
+    shS.getRange(shS.getLastRow()+1, 1, L.length, headS.length).setValues(L.map(function(o){ return barisRegister(headS, o); }));
+    shI.getRange(shI.getLastRow()+1, 1, L.length, headI.length).setValues(L.map(function(o){ return headI.map(function(h){ return Object.prototype.hasOwnProperty.call(o.id,h) ? o.id[h] : ''; }); }));
   }
-  catatAkses('admin', 'impor register', tR.length + ' orang dari ' + sumber);
-  return tR.length;
+  catatAkses('admin', 'impor register', L.length + ' orang dari ' + sumber);
+  return L.length;
+}
+
+// Sekali jalan: pindahkan isi tab 'Register' (versi awal, kode REG-B/REG-C) ke tab Skrining dengan kode BUMIL-/CATIN-,
+// ganti kode & sumber di file Identitas, lalu hapus tab 'Register'. Tidak berisi data warga.
+function pindahRegisterKeSkrining(){
+  const s = ss(); const shR = s.getSheetByName('Register'); if (!shR) return 'tab Register tidak ada (sudah dipindah)';
+  const R = rows(s, 'Register');
+  const shS = sheet('Skrining'); const headS = pastikanKolom(shS, TABS.Skrining);
+  const kodeSkr = {}; rows(s,'Skrining').forEach(function(r){ kodeSkr[String(r.Kode).toUpperCase()] = 1; });
+  const shI = sheetId('Identitas'); pastikanKolom(shI, TABS_ID.Identitas);
+  const vI = shI.getDataRange().getValues(); const hI = vI[0].map(String);
+  const cK = hI.indexOf('Kode'), cSb = hI.indexOf('Sumber'), cTL = hI.indexOf('TanggalLahir');
+  const posI = {}; for (let i = 1; i < vI.length; i++) posI[String(vI[i][cK]).toUpperCase()] = i;
+  const baru = function(k){ const m = String(k).match(/^REG-([BC])-(\d+)$/i); return m ? (m[1].toUpperCase() === 'B' ? 'BUMIL-' : 'CATIN-') + m[2] : String(k); };
+  // Cari baris identitas tiap register; bila kodenya terubah (bukan kode REG-), pakai posisi tetangga (impor ditulis berurutan).
+  const pos = R.map(function(r){ const p = posI[String(r.Kode).toUpperCase()]; return p === undefined ? -1 : p; });
+  const diperbaiki = [];
+  for (let i = 0; i < R.length; i++){
+    if (pos[i] >= 0) continue;
+    const kand = (i > 0 && pos[i-1] >= 0) ? pos[i-1] + 1 : ((i+1 < R.length && pos[i+1] >= 0) ? pos[i+1] - 1 : -1);
+    if (kand > 0 && kand < vI.length && !/^REG-/i.test(String(vI[kand][cK])) && vI[kand][cTL] !== '' && !kodeSkr[String(vI[kand][cK]).toUpperCase()]){
+      diperbaiki.push('baris ' + (kand+1) + ': "' + vI[kand][cK] + '" -> ' + baru(R[i].Kode)); pos[i] = kand;
+    }
+  }
+  const L = R.map(function(r, i){
+    const kat = r.Kategori === 'bumil' ? 'bumil' : 'catin'; const kode = baru(r.Kode);
+    if (pos[i] >= 0){ vI[pos[i]][cK] = "'" + kode; vI[pos[i]][cSb] = SUMBER_REG[kat]; }
+    const isTgl = function(v){ return v && typeof v.getTime === 'function' && !isNaN(v.getTime()); };
+    const awal = isTgl(r.KunjunganPertama) ? r.KunjunganPertama : '';
+    return { kode:kode, kat:kat, awal:awal, akhir:isTgl(r.KunjunganTerakhir) ? r.KunjunganTerakhir : '', jml:r.JumlahKunjungan, umur:r.Umur,
+      jk:r.JenisKelamin, jenis:r.JenisPasien, cat:r.CatatanData, ks:r.KodeSkrining, status:String(r.StatusSkrining) === 'sudah' ? 'sudah skrining' : 'belum skrining' };
+  }).filter(function(o){ return !kodeSkr[o.kode.toUpperCase()]; });
+  L.sort(urutRegister);
+  if (L.length) shS.getRange(shS.getLastRow()+1, 1, L.length, headS.length).setValues(L.map(function(o){ return barisRegister(headS, o); }));
+  // Tulis ulang kolom Kode & Sumber identitas saja.
+  shI.getRange(2, cK+1, vI.length-1, 1).setValues(vI.slice(1).map(function(r){ return [r[cK]]; }));
+  shI.getRange(2, cSb+1, vI.length-1, 1).setValues(vI.slice(1).map(function(r){ return [r[cSb]]; }));
+  const tanpaId = pos.filter(function(p){ return p < 0; }).length;
+  if (L.length === R.length && tanpaId === 0) s.deleteSheet(shR);
+  const ket = L.length + ' baris dipindah ke Skrining; identitas tanpa pasangan: ' + tanpaId + (diperbaiki.length ? '; kode identitas diperbaiki: ' + diperbaiki.join('; ') : '');
+  catatAkses('admin', 'pindah register ke Skrining', ket);
+  return ket;
 }
 
 // Sekali jalan dari editor: memindahkan nama/HP baris lama ke CANTIKA IDENTITAS lalu mengosongkannya di CANTIKA DATABASE.
@@ -445,7 +503,7 @@ function logout(d){ if (d.token) cache().remove('sesi_' + d.token); return { ok:
 function dataPetugas(){
   const s = ss(); const idm = bacaIdentitas();
   const ambil = function(r){ const k = String(r.Kode||'').toUpperCase(); return idm[k] || {}; };
-  const triase = rows(s,'Skrining').map(function(r){
+  const triase = rows(s,'Skrining').filter(function(r){ return !dariRegister(r); }).map(function(r){
     const i = ambil(r);
     return {
       kode: r.Kode,
@@ -472,14 +530,15 @@ function dataPetugas(){
 function normNama(v){ return String(v||'').toLowerCase().replace(/\(.*?\)/g,' ').replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim(); }
 function tglIso(v){
   if (!v) return '';
-  const d = (v instanceof Date) ? v : new Date(v);
+  const d = (v && typeof v.getTime === 'function') ? v : new Date(v);
   return isNaN(d.getTime()) ? String(v) : Utilities.formatDate(d, 'Asia/Jakarta', 'yyyy-MM-dd');
 }
 function dataRegister(s, idm){
-  const sh = s.getSheetByName('Register'); if (!sh) return [];
-  const R = rows(s,'Register'); if (!R.length) return [];
+  const sh = s.getSheetByName('Skrining'); if (!sh) return [];
+  const S = rows(s,'Skrining'); if (!S.length) return [];
   const byHp = {}, byNm = {};
-  rows(s,'Skrining').forEach(function(r){
+  S.forEach(function(r){
+    if (dariRegister(r)) return;
     const i = idm[String(r.Kode||'').toUpperCase()] || {};
     const kat = r.Tipe === 'bumil' ? 'bumil' : 'catin';
     const o = { kode:String(r.Kode||''), tri:String(r.Triase||'') };
@@ -487,28 +546,32 @@ function dataRegister(s, idm){
     const nm = normNama(i.Nama || r.Nama); if (nm) byNm[kat + '|' + nm] = o;
   });
   const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
-  const cS = head.indexOf('StatusSkrining'), cK = head.indexOf('KodeSkrining');
-  return R.map(function(r, idx){
+  const cS = head.indexOf('Status'), cK = head.indexOf('KodeSkrining');
+  const out = [];
+  S.forEach(function(r, idx){
+    if (!dariRegister(r)) return;
     const i = idm[String(r.Kode||'').toUpperCase()] || {};
-    const kat = String(r.Kategori||'');
+    const kat = r.Tipe === 'bumil' ? 'bumil' : 'catin';
     const hp = hpBersih(i.HP);
     let m = null, cara = '';
     if (hp.length >= 9 && byHp[kat + '|' + hp]){ m = byHp[kat + '|' + hp]; cara = 'hp'; }
     else { const nm = normNama(i.Nama); if (nm && byNm[kat + '|' + nm]){ m = byNm[kat + '|' + nm]; cara = 'nama'; } }
-    const status = m ? 'sudah' : 'belum';
+    const status = m ? 'sudah skrining' : 'belum skrining';
     // Simpan status ke sheet hanya bila berubah, supaya rekap di spreadsheet ikut benar.
-    if (cS >= 0 && String(r.StatusSkrining||'') !== status){
+    if (cS >= 0 && String(r.Status||'') !== status){
       sh.getRange(idx + 2, cS + 1).setValue(status);
       if (cK >= 0) sh.getRange(idx + 2, cK + 1).setValue(m ? teks(m.kode) : '');
     }
-    return {
+    out.push({
       kode:r.Kode, kat:kat, nm:i.Nama || '(tanpa nama)', hp:String(i.HP||''),
       alamat:[i.Alamat, i.RT ? 'RT ' + i.RT : '', i.RW ? 'RW ' + i.RW : ''].filter(function(x){ return x; }).join(', '),
       umur:r.Umur, jk:r.JenisKelamin || '', jml:Number(r.JumlahKunjungan)||1,
       awal:tglIso(r.KunjunganPertama), akhir:tglIso(r.KunjunganTerakhir),
-      st:status, ks:m ? m.kode : '', tri:m ? m.tri : '', cara:cara, cat:r.CatatanData || ''
-    };
+      st:m ? 'sudah' : 'belum', ks:m ? m.kode : '', tri:m ? m.tri : '', cara:cara,
+      cat:String(r.CatatanData||'').split(' | ').filter(function(x){ return x.indexOf('data rekap poli') !== 0; }).join(' | ')
+    });
   });
+  return out;
 }
 
 function doPost(e){
@@ -573,7 +636,7 @@ function doGet(e){
     if (!kode) return json({ found:false });
     const lap = rows(s,'Lapor').filter(function(r){ return String(r.Kode).toUpperCase()===kode; })[0];
     if (lap) return json({ found:true, type:'lapor', jenis:lap.Jenis, desa:lap.Kalurahan, pad:lap.Padukuhan, status:lap.Status });
-    const sk = rows(s,'Skrining').filter(function(r){ return String(r.Kode).toUpperCase()===kode; })[0];
+    const sk = rows(s,'Skrining').filter(function(r){ return !dariRegister(r) && String(r.Kode).toUpperCase()===kode; })[0];
     if (sk) return json({ found:true, type:'skrining', triase:sk.Triase });
     const kon = rows(s,'Konsultasi').filter(function(r){ return String(r.Kode).toUpperCase()===kode; })[0];
     if (kon) return json({ found:true, type:'konsultasi', hari:kon.Hari, antrean:kon.Antrean });
